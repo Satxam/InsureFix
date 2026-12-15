@@ -235,20 +235,12 @@ export function createApp() {
   // --- Bolna-facing tool endpoints (§6) ---
   // All require Authorization: Bearer TOOL_TOKEN; unknown session -> SESSION_NOT_FOUND,
   // never a fallback to another session (§9 isolation).
-  app.post('/tools/search_policy', (req, res, next) => {
-    // TEMP PROBE P3 DEBUG -- remove after verifying auth header shape, do not commit.
-    console.error('DEBUG_P3_HEADERS /tools/search_policy headers:', JSON.stringify(req.headers));
-    next();
-  }, requireToolToken, toolRateLimit, (req, res) => {
-    // TEMP PROBE P3 DEBUG -- remove after verifying U3/U4, do not commit.
-    console.error('DEBUG_P3 /tools/search_policy raw body:', JSON.stringify(req.body));
+  app.post('/tools/search_policy', requireToolToken, toolRateLimit, (req, res) => {
     const { session_id, query } = req.body ?? {};
     res.status(200).json(searchPolicy({ session_id, query }));
   });
 
   app.post('/tools/show_policy_card', requireToolToken, toolRateLimit, (req, res) => {
-    // TEMP PROBE P3 DEBUG -- remove after verifying U3/U4, do not commit.
-    console.error('DEBUG_P3 /tools/show_policy_card raw body:', JSON.stringify(req.body));
     const { session_id, covered, not_covered, key_numbers, red_flags } = req.body ?? {};
     res
       .status(200)
