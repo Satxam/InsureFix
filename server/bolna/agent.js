@@ -1,0 +1,154 @@
+// server/bolna/agent.js — the ONE Bolna agent's definition, source of truth
+// (per spec §2 Decisions: "exactly one agent, defined in code"). scripts/
+// sync_agent.js pushes this to Bolna's real POST/PUT /v2/agent API.
+//
+// IMPORTANT -- template syntax is UNVERIFIED pending Phase 4 probe P3.
+// Bolna's own docs disagreed with each other (cached copies of the same
+// pages gave different answers): one set says prompt variables use
+// {{double_braces}} substituted from user_data, and custom-function
+// params use Python-style %(name)s format specifiers; an older cached
+// copy implied plain {single_braces} everywhere. This file goes with the
+// more detailed, more recently fetched pages ({{double}} in prompts,
+// %(name)s in tool params) but this MUST be confirmed by placing one real
+// test call and reading server/index.js's temporary P3 debug log of the
+// raw tool request body, before relying on it. If the real call shows a
+// different syntax, fix system_prompt.md and the `param` strings below
+// to match, then remove this comment.
+
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const SYSTEM_PROMPT = readFileSync(
+  path.join(__dirname, '..', '..', 'agent', 'system_prompt.md'),
+  'utf8'
+);
+
+// Dev vs demo call length per spec §7. Pass 'dev' during Phase 4/5 testing
+// and 'demo' only for the final rehearsed demo.
+const CALL_TERMINATE_SECONDS = { dev: 180, demo: 600 };
+
+export function buildAgentConfig({ publicBaseUrl, toolToken, mode = 'dev', agentName = 'InsureFix' }) {
+  if (!publicBaseUrl) throw new Error('buildAgentConfig requires publicBaseUrl (the tunnel/deploy URL)');
+  if (!toolToken) throw new Error('buildAgentConfig requires toolToken');
+
+  const searchPolicyUrl = `${publicBaseUrl.replace(/\/$/, '')}/tools/search_policy`;
+  const showCardUrl = `${publicBaseUrl.replace(/\/$/, '')}/tools/show_policy_card`;
+
+  return {
+    agent_config: {
+      agent_name: agentName,
+      agent_welcome_message: 'नमस्ते! मैंने आपकी पॉलिसी पढ़ ली है। आप मुझसे कुछ भी पूछ सकते हैं।',
+      tasks: [
+        {
+          task_type: 'conversation',
+          toolchain: {
+            execution: 'parallel',
+            pipelines: [['transcriber', 'llm', 'synthesizer']],
+          },
+          tools_config: {
+            llm_agent: {
+              agent_type: 'simple_llm_agent',
+              agent_flow_type: 'streaming',
+              llm_config: {
+                provider: 'openai',
+                model: 'gpt-5.4-mini',
+                max_tokens: 200,
+                temperature: 1,
+              },
+            },
+            // Sarvam specializes in Indian-language speech; tune after a
+            // real call in Phase 5 if quality for Hindi/Hinglish is poor.
+            synthesizer: {
+              provider: 'sarvam',
+              provider_config: {
+                voice: 'meera',
+                language: 'hi-IN',
+              },
+              stream: true,
+              buffer_size: 250,
+              audio_format: 'wav',
+            },
+            transcriber: {
+              provider: 'deepgram',
+              model: 'nova-3',
+              language: 'hi',
+              stream: true,
+              encoding: 'linear16',
+              sampling_rate: 16000,
+              endpointing: 500,
+            },
+            input: { provider: 'plivo', format: 'wav' },
+            output: { provider: 'plivo', format: 'wav' },
+            api_tools: {
+              tools: [
+                {
+                  name: 'search_policy',
+                  key: 'custom_task',
+                  description:
+                    "Search the user's uploaded insurance policy. Call this BEFORE answering any question about their policy. Write the query in English insurance terms even if the user spoke Hindi, e.g. 'waiting period knee replacement', 'room rent limit', 'co-payment'. Returns passages with page numbers. found=false means the policy does not mention it.",
+                  parameters: {
+                    type: 'object',
+                    properties: {
+                      query: { type: 'string', description: 'Short English search query.' },
+                    },
+                    required: ['query'],
+                  },
+                },
+                {
+                  name: 'show_policy_card',
+                  key: 'custom_task',
+                  description:
+                    'Call once near the start, after searching sum insured, exclusions, waiting periods, co-payment, room rent and sub-limits. Every item needs the page number and a short exact quote copied from a search result. Items whose quote is not in the document are rejected.',
+                  parameters: {
+                    type: 'object',
+                    properties: {
+                      covered: { type: 'array', items: { type: 'object' } },
+                      not_covered: { type: 'array', items: { type: 'object' } },
+                      key_numbers: { type: 'array', items: { type: 'object' } },
+                      red_flags: { type: 'array', items: { type: 'object' } },
+                    },
+                  },
+                },
+              ],
+              tools_params: {
+                search_policy: {
+                  method: 'POST',
+                  url: searchPolicyUrl,
+                  api_token: toolToken,
+                  // session_id comes from user_data at call-mint time (§3), not
+                  // from the LLM -- %(session_id)s is Bolna's context-variable
+                  // substitution (UNVERIFIED syntax, see file header).
+                  param: JSON.stringify({ session_id: '%(session_id)s', query: '%(query)s' }),
+                },
+                show_policy_card: {
+                  method: 'POST',
+                  url: showCardUrl,
+                  api_token: toolToken,
+                  param: JSON.stringify({
+                    session_id: '%(session_id)s',
+                    covered: '%(covered)s',
+                    not_covered: '%(not_covered)s',
+                    key_numbers: '%(key_numbers)s',
+                    red_flags: '%(red_flags)s',
+                  }),
+                },
+              },
+            },
+          },
+          task_config: {
+            call_terminate: CALL_TERMINATE_SECONDS[mode] ?? CALL_TERMINATE_SECONDS.dev,
+            hangup_after_silence: 20,
+            number_of_words_for_interruption: 2,
+          },
+        },
+      ],
+    },
+    agent_prompts: {
+      task_1: {
+        system_prompt: SYSTEM_PROMPT,
+      },
+    },
+  };
+}

@@ -10,12 +10,20 @@ import { looksLikePdf, extractPdf, PolicyPdfError } from './pdf/extract.js';
 import { chunkPages } from './pdf/chunk.js';
 import { buildIndex } from './search/index.js';
 import { buildOverview } from './overview.js';
-import { createSession, getSession, deleteSession, startSweeper } from './sessions.js';
+import {
+  createSession,
+  getSession,
+  deleteSession,
+  startSweeper,
+  markVoiceActive,
+} from './sessions.js';
 import { subscribe, unsubscribe, publish } from './events.js';
 import { requireToolToken } from './middleware/auth.js';
 import { rateLimitMiddleware } from './rateLimit.js';
 import { searchPolicy } from './tools/search_policy.js';
 import { showPolicyCard } from './tools/show_policy_card.js';
+import { mintWebCallSession } from './bolna/client.js';
+import { handleBolnaWebhook } from './webhooks/bolna.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const WEB_DIR = path.join(__dirname, '..', 'web');
@@ -181,15 +189,62 @@ export function createApp() {
     res.status(204).end();
   });
 
+  // Mint a Bolna web-call session for an existing document session (§3, §5).
+  // Returns exactly what the @bolna/web-call SDK needs -- never the Bolna
+  // API key itself, which never leaves bolna/client.js.
+  app.post('/api/voice-session', async (req, res) => {
+    const { session_id } = req.body ?? {};
+    const session = getSession(session_id);
+    if (!session) {
+      res.status(404).json({ error: { code: 'SESSION_NOT_FOUND', message: 'Unknown or expired session.' } });
+      return;
+    }
+    if (session.voiceActive) {
+      res.status(409).json({ error: { code: 'ALREADY_ACTIVE', message: 'A voice session is already active for this document.' } });
+      return;
+    }
+    if (!config.bolnaAgentId) {
+      log.error('error', { route: '/api/voice-session', message: 'BOLNA_AGENT_ID not configured' });
+      res.status(502).json({ error: { code: 'BOLNA_ERROR', message: 'Voice agent is not configured yet.' } });
+      return;
+    }
+
+    const started = Date.now();
+    const result = await mintWebCallSession({
+      agentId: config.bolnaAgentId,
+      userData: { session_id, policy_overview: session.overview },
+    });
+
+    if (!result.ok) {
+      log.error('error', { route: '/api/voice-session', sid6: sid6(session_id), status: result.status });
+      res.status(502).json({ error: { code: 'BOLNA_ERROR', message: 'Could not start a voice session.' } });
+      return;
+    }
+
+    markVoiceActive(session_id);
+    log.info('voice_session_minted', { sid6: sid6(session_id), ms: Date.now() - started });
+    res.status(200).json(result.json);
+  });
+
+  // Bolna status-update webhook (§5, §10). See server/webhooks/bolna.js for
+  // the UNVERIFIED payload-shape caveat (Phase 4 probe P4, unknown U5).
+  app.post('/webhooks/bolna', (req, res) => {
+    handleBolnaWebhook(req, res);
+  });
+
   // --- Bolna-facing tool endpoints (§6) ---
   // All require Authorization: Bearer TOOL_TOKEN; unknown session -> SESSION_NOT_FOUND,
   // never a fallback to another session (§9 isolation).
   app.post('/tools/search_policy', requireToolToken, toolRateLimit, (req, res) => {
+    // TEMP PROBE P3 DEBUG -- remove after verifying U3/U4, do not commit.
+    console.error('DEBUG_P3 /tools/search_policy raw body:', JSON.stringify(req.body));
     const { session_id, query } = req.body ?? {};
     res.status(200).json(searchPolicy({ session_id, query }));
   });
 
   app.post('/tools/show_policy_card', requireToolToken, toolRateLimit, (req, res) => {
+    // TEMP PROBE P3 DEBUG -- remove after verifying U3/U4, do not commit.
+    console.error('DEBUG_P3 /tools/show_policy_card raw body:', JSON.stringify(req.body));
     const { session_id, covered, not_covered, key_numbers, red_flags } = req.body ?? {};
     res
       .status(200)

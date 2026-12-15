@@ -32,6 +32,7 @@ export function createSession(data) {
     overview: data.overview,
     chars: data.chars,
     card: null,
+    voiceActive: false,
     created_at: now,
     expires_at: now + SESSION_TTL_MS,
   };
@@ -65,6 +66,17 @@ export function deleteSession(id, reason = 'deleted') {
 
 export function sessionCount() {
   return store.size;
+}
+
+// One active voice session per document session, per §9 budget rule.
+export function markVoiceActive(id) {
+  const session = store.get(id);
+  if (session) session.voiceActive = true;
+}
+
+export function clearVoiceActive(id) {
+  const session = store.get(id);
+  if (session) session.voiceActive = false;
 }
 
 // --- TTL sweeper ---------------------------------------------------------
