@@ -3,6 +3,7 @@
 
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 const require = createRequire(import.meta.url);
 const pdfjsPackageJsonPath = require.resolve('pdfjs-dist/package.json');
@@ -78,7 +79,12 @@ function cleanPageText(raw) {
  * @returns {Promise<{ pages: string[] }>} pages[i] is the cleaned text of page i+1
  * @throws {PolicyPdfError} ENCRYPTED | SCANNED_PDF | EMPTY
  */
-const STANDARD_FONT_DATA_URL = path.join(pdfjsRoot, 'standard_fonts') + path.sep;
+// pdfjs requires this to end in a forward slash, which path.sep is NOT on
+// Windows (it's '\\') — build a proper file:// URL instead, which always
+// normalizes to forward slashes regardless of OS.
+export const STANDARD_FONT_DATA_URL = pathToFileURL(
+  path.join(pdfjsRoot, 'standard_fonts') + path.sep
+).href;
 
 export async function extractPdf(buffer) {
   let doc;

@@ -2,18 +2,23 @@
 
 import express from 'express';
 import multer from 'multer';
-import { pathToFileURL } from 'node:url';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { config } from './config.js';
 import { log, sid6 } from './log.js';
 import { looksLikePdf, extractPdf, PolicyPdfError } from './pdf/extract.js';
 import { chunkPages } from './pdf/chunk.js';
 import { buildIndex } from './search/index.js';
 import { buildOverview } from './overview.js';
-import { createSession, startSweeper } from './sessions.js';
+import { createSession, getSession, deleteSession, startSweeper } from './sessions.js';
+import { subscribe, unsubscribe, publish } from './events.js';
 import { requireToolToken } from './middleware/auth.js';
 import { rateLimitMiddleware } from './rateLimit.js';
 import { searchPolicy } from './tools/search_policy.js';
 import { showPolicyCard } from './tools/show_policy_card.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const WEB_DIR = path.join(__dirname, '..', 'web');
 
 const MAX_UPLOAD_BYTES = 20 * 1024 * 1024; // 20 MB, per §8
 
@@ -34,6 +39,7 @@ const PDF_ERROR_STATUS = {
 export function createApp() {
   const app = express();
   app.use(express.json());
+  app.use(express.static(WEB_DIR));
 
   app.get('/api/health', (req, res) => {
     res.status(200).json({
@@ -112,6 +118,67 @@ export function createApp() {
         expires_at: new Date(session.expires_at).toISOString(),
       });
     });
+  });
+
+  // --- Browser-facing session endpoints (§5) ---
+
+  app.get('/api/session/:id', (req, res) => {
+    const session = getSession(req.params.id);
+    if (!session) {
+      return res.status(404).json({
+        error: { code: 'SESSION_NOT_FOUND', message: 'Unknown or expired session.' },
+      });
+    }
+    res.status(200).json({
+      status: session.status,
+      pages: session.pages.length,
+      card: session.card,
+      created_at: new Date(session.created_at).toISOString(),
+      expires_at: new Date(session.expires_at).toISOString(),
+    });
+  });
+
+  app.get('/api/session/:id/events', (req, res) => {
+    const { id } = req.params;
+    const session = getSession(id);
+    if (!session) {
+      return res.status(404).json({
+        error: { code: 'SESSION_NOT_FOUND', message: 'Unknown or expired session.' },
+      });
+    }
+
+    res.writeHead(200, {
+      'Content-Type': 'text/event-stream',
+      'Cache-Control': 'no-cache',
+      Connection: 'keep-alive',
+    });
+    res.write(': connected\n\n');
+    subscribe(id, res);
+
+    const heartbeat = setInterval(() => {
+      res.write(': heartbeat\n\n');
+    }, 25000);
+    heartbeat.unref();
+
+    req.on('close', () => {
+      clearInterval(heartbeat);
+      unsubscribe(id, res);
+    });
+  });
+
+  // (sendBeacon) — idempotent even if the session is already gone.
+  app.post('/api/session/:id/end', (req, res) => {
+    const { id } = req.params;
+    if (getSession(id)) {
+      publish(id, 'session_ended', {});
+      deleteSession(id, 'client_end');
+    }
+    res.status(204).end();
+  });
+
+  app.delete('/api/session/:id', (req, res) => {
+    deleteSession(req.params.id, 'user_delete');
+    res.status(204).end();
   });
 
   // --- Bolna-facing tool endpoints (§6) ---

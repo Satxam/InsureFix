@@ -5,6 +5,7 @@
 import { getSession } from '../sessions.js';
 import { searchIndex } from '../search/index.js';
 import { log, sid6 } from '../log.js';
+import { publish } from '../events.js';
 
 export function searchPolicy({ session_id, query }) {
   const session = getSession(session_id);
@@ -15,5 +16,7 @@ export function searchPolicy({ session_id, query }) {
 
   const results = searchIndex(session.index, query ?? '');
   log.info('tool_called', { route: 'search_policy', sid6: sid6(session_id), n_results: results.length });
+  // So the browser's Sources panel can show the passages just returned, per §3.
+  publish(session_id, 'sources_shown', { query, results });
   return { found: results.length > 0, results };
 }

@@ -4,6 +4,7 @@
 
 import crypto from 'node:crypto';
 import { log, sid6 } from './log.js';
+import { publish, closeAll } from './events.js';
 
 export const SESSION_TTL_MS = 30 * 60 * 1000; // 30 minutes, per §10
 export const SWEEP_INTERVAL_MS = 60 * 1000; // every 60s, per §10
@@ -53,6 +54,11 @@ export function deleteSession(id, reason = 'deleted') {
   const existed = store.delete(id);
   if (existed) {
     log.info('session_deleted', { sid6: sid6(id), reason });
+    // Single choke point: every deletion path (TTL sweep, /end, DELETE,
+    // future webhook) converges here, per §10 — so this is the one place
+    // that needs to emit 'deleted' and tear down any open SSE connections.
+    publish(id, 'deleted', { reason });
+    closeAll(id);
   }
   return existed;
 }

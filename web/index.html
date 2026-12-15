@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>InsureFix</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <main class="app">
+    <header class="app__header">
+      <h1>InsureFix</h1>
+      <p class="privacy-line">
+        Your policy is read only for this session and deleted when it ends — nothing is ever saved to disk.
+      </p>
+    </header>
+
+    <section id="error-banner" class="error-banner" hidden></section>
+
+    <section id="empty-state" class="panel dropzone">
+      <p>Drop your insurance policy PDF here, or</p>
+      <label class="button">
+        Choose file
+        <input id="file-input" type="file" accept="application/pdf" hidden />
+      </label>
+    </section>
+
+    <section id="reading-state" class="panel" hidden>
+      <div class="spinner" aria-hidden="true"></div>
+      <p>Reading your policy…</p>
+    </section>
+
+    <section id="ready-state" class="panel" hidden>
+      <div class="ready-summary">
+        <p><strong id="ready-pages"></strong> pages ready.</p>
+        <p class="muted">Session expires at <span id="ready-expires"></span>.</p>
+        <div class="ready-actions">
+          <button id="talk-button" class="button" disabled title="Voice conversation arrives in a later phase">
+            🎙️ Talk (coming soon)
+          </button>
+          <button id="delete-button" class="button button--danger">Delete</button>
+        </div>
+        <p class="muted hint">
+          No live agent is wired up yet. Run <code>node scripts/simulate_tools.js</code> in a terminal
+          while this page is open to preview the Policy Card and Sources panels below.
+        </p>
+      </div>
+
+      <div class="panels">
+        <div class="panel card-panel">
+          <h2>Policy Card</h2>
+          <div id="card-content" class="card-content">
+            <p class="muted">Nothing yet — the card fills in once the agent has looked through your policy.</p>
+          </div>
+        </div>
+
+        <div class="panel sources-panel">
+          <h2>Sources</h2>
+          <div id="sources-content" class="sources-content">
+            <p class="muted">Nothing yet — passages the agent found will appear here, with their page numbers.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>

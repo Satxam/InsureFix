@@ -5,6 +5,7 @@
 import { getSession } from '../sessions.js';
 import { verifyCard } from '../verify.js';
 import { log, sid6 } from '../log.js';
+import { publish } from '../events.js';
 
 export function showPolicyCard({ session_id, covered, not_covered, key_numbers, red_flags }) {
   const session = getSession(session_id);
@@ -25,6 +26,9 @@ export function showPolicyCard({ session_id, covered, not_covered, key_numbers, 
     accepted,
     rejected: rejected.length,
   });
+
+  // So the browser's Policy Card panel updates live, per §3/§11.
+  publish(session_id, 'card_updated', { card });
 
   return { accepted, rejected };
 }

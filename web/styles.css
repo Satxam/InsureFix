@@ -1,0 +1,141 @@
+:root {
+  --ink: #1b1f24;
+  --muted: #6b7280;
+  --border: #e3e6ea;
+  --bg: #fafafa;
+  --accent: #2563eb;
+  --danger: #dc2626;
+  --card-bg: #ffffff;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+}
+
+.app {
+  max-width: 880px;
+  margin: 0 auto;
+  padding: 2rem 1.25rem 4rem;
+}
+
+.app__header h1 {
+  margin: 0 0 0.25rem;
+  font-size: 1.5rem;
+}
+
+.privacy-line {
+  margin: 0 0 1.5rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.panel {
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 1.5rem;
+}
+
+.dropzone {
+  text-align: center;
+  padding: 3rem 1.5rem;
+  border-style: dashed;
+}
+
+.button {
+  display: inline-block;
+  padding: 0.55rem 1.1rem;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--accent);
+  color: white;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: center;
+}
+
+.button:disabled {
+  background: var(--border);
+  color: var(--muted);
+  cursor: not-allowed;
+}
+
+.button--danger {
+  background: var(--danger);
+}
+
+.ready-actions {
+  display: flex;
+  gap: 0.75rem;
+  margin: 1rem 0;
+}
+
+.muted { color: var(--muted); font-size: 0.9rem; }
+.hint { margin-top: 0.5rem; }
+
+.panels {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1rem;
+  margin-top: 1.5rem;
+}
+
+@media (max-width: 640px) {
+  .panels { grid-template-columns: 1fr; }
+}
+
+.card-panel h2, .sources-panel h2 {
+  margin-top: 0;
+  font-size: 1.05rem;
+}
+
+.card-section h3 {
+  font-size: 0.85rem;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--muted);
+  margin: 1rem 0 0.4rem;
+}
+
+.card-item, .source-item {
+  border-left: 3px solid var(--accent);
+  padding: 0.4rem 0.6rem;
+  margin-bottom: 0.5rem;
+  background: #f5f7fb;
+  border-radius: 0 6px 6px 0;
+}
+
+.page-badge {
+  display: inline-block;
+  font-size: 0.75rem;
+  color: var(--muted);
+  margin-top: 0.15rem;
+}
+
+.error-banner {
+  background: #fde8e8;
+  border: 1px solid #f5b5b5;
+  color: #7a1212;
+  padding: 0.75rem 1rem;
+  border-radius: 8px;
+  margin-bottom: 1rem;
+}
+
+.spinner {
+  width: 28px;
+  height: 28px;
+  border: 3px solid var(--border);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  margin: 0 auto 1rem;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
