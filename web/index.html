@@ -5,6 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>InsureFix</title>
   <link rel="stylesheet" href="styles.css" />
+  <!-- UNVERIFIED pending a real test call: Bolna's own docs disagreed with
+       each other across cached copies on the web-call SDK's exact version,
+       CDN path, and event/method names. This is the best-sourced guess
+       (v3.1.0, jsdelivr GitHub-release mirror); if it 404s or
+       window.BolnaWebCall is undefined, check the real package on npm. -->
+  <script src="https://cdn.jsdelivr.net/gh/bolna-ai/web-call@v3.1.0/dist/bolna-web-call.min.js" defer></script>
 </head>
 <body>
   <main class="app">
@@ -35,15 +41,14 @@
         <p><strong id="ready-pages"></strong> pages ready.</p>
         <p class="muted">Session expires at <span id="ready-expires"></span>.</p>
         <div class="ready-actions">
-          <button id="talk-button" class="button" disabled title="Voice conversation arrives in a later phase">
-            🎙️ Talk (coming soon)
-          </button>
+          <button id="talk-button" class="button">🎙️ Talk</button>
           <button id="delete-button" class="button button--danger">Delete</button>
         </div>
-        <p class="muted hint">
-          No live agent is wired up yet. Run <code>node scripts/simulate_tools.js</code> in a terminal
-          while this page is open to preview the Policy Card and Sources panels below.
-        </p>
+        <p class="muted hint">Use headphones for the best experience.</p>
+        <div id="mic-level" class="mic-level" hidden>
+          <span class="mic-level__dot" aria-hidden="true"></span>
+          <span id="mic-level-label">Listening…</span>
+        </div>
       </div>
 
       <div class="panels">

@@ -139,3 +139,25 @@ body {
 @keyframes spin {
   to { transform: rotate(360deg); }
 }
+
+.mic-level {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.mic-level__dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #d8352f;
+  animation: pulse 1s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 0.4; transform: scale(0.85); }
+  50% { opacity: 1; transform: scale(1); }
+}

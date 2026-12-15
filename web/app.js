@@ -27,10 +27,14 @@
     deleteButton: document.getElementById('delete-button'),
     cardContent: document.getElementById('card-content'),
     sourcesContent: document.getElementById('sources-content'),
+    talkButton: document.getElementById('talk-button'),
+    micLevel: document.getElementById('mic-level'),
+    micLevelLabel: document.getElementById('mic-level-label'),
   };
 
   let sessionId = null;
   let eventSource = null;
+  let activeCall = null; // the BolnaWebCall instance, while a call is live
 
   function showError(message) {
     els.errorBanner.textContent = message;
@@ -49,6 +53,7 @@
   }
 
   function resetToEmpty() {
+    endVoiceCall();
     if (eventSource) {
       eventSource.close();
       eventSource = null;
@@ -175,6 +180,81 @@
     }
   }
 
+  // --- voice (Phase 5) ---------------------------------------------------
+  // UNVERIFIED pending a real test call: Bolna's own docs disagreed with
+  // each other on @bolna/web-call's event and method names across cached
+  // copies. This uses the best-documented shape (call.start({userData}),
+  // an 'error' event, and a guess at lifecycle event names) but the exact
+  // names will very likely need a one-time correction once this is tried
+  // against a real call -- check the browser console for what actually
+  // fires and fix the .on(...) lines below to match.
+
+  function setTalkingUI(isTalking) {
+    els.talkButton.textContent = isTalking ? '⏹️ End call' : '🎙️ Talk';
+    els.micLevel.hidden = !isTalking;
+  }
+
+  async function startVoiceCall() {
+    if (!sessionId || activeCall) return;
+    if (typeof window.BolnaWebCall === 'undefined') {
+      showError('Voice isn’t available right now (the call SDK did not load).');
+      return;
+    }
+
+    clearError();
+    els.talkButton.disabled = true;
+    try {
+      const res = await fetch('/api/voice-session', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ session_id: sessionId }),
+      });
+      if (!res.ok) {
+        let code = 'INTERNAL_ERROR';
+        try {
+          code = (await res.json())?.error?.code ?? code;
+        } catch {
+          /* ignore parse failure */
+        }
+        showError(
+          code === 'ALREADY_ACTIVE'
+            ? 'A call is already active for this policy.'
+            : 'Could not start the call — please try again.'
+        );
+        return;
+      }
+      const session = await res.json();
+
+      const call = new window.BolnaWebCall({ session });
+      call.on?.('error', (err) => {
+        showError(`Call error: ${err?.message ?? err?.code ?? 'unknown'}`);
+        endVoiceCall();
+      });
+      call.on?.('end', () => endVoiceCall());
+      call.on?.('call-end', () => endVoiceCall());
+
+      await call.start({ session });
+      activeCall = call;
+      setTalkingUI(true);
+    } catch (err) {
+      showError('Could not start the call — please try again.');
+    } finally {
+      els.talkButton.disabled = false;
+    }
+  }
+
+  function endVoiceCall() {
+    if (activeCall) {
+      try {
+        (activeCall.stop ?? activeCall.end ?? activeCall.hangup ?? activeCall.disconnect)?.call(activeCall);
+      } catch {
+        /* best-effort cleanup */
+      }
+      activeCall = null;
+    }
+    setTalkingUI(false);
+  }
+
   // --- wiring ---
 
   els.fileInput.addEventListener('change', (e) => {
@@ -190,6 +270,14 @@
   });
 
   els.deleteButton.addEventListener('click', deleteCurrentSession);
+
+  els.talkButton.addEventListener('click', () => {
+    if (activeCall) {
+      endVoiceCall();
+    } else {
+      startVoiceCall();
+    }
+  });
 
   // Best-effort cleanup if the tab is closed mid-session (§3/§10).
   window.addEventListener('pagehide', () => {
