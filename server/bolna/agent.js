@@ -58,13 +58,20 @@ export function buildAgentConfig({ publicBaseUrl, toolToken, mode = 'dev', agent
                 temperature: 1,
               },
             },
-            // Sarvam specializes in Indian-language speech; tune after a
-            // real call in Phase 5 if quality for Hindi/Hinglish is poor.
+            // Real validation feedback (sync_agent.js, first attempt against
+            // the live API) said provider_config.voice_id and .model are
+            // required, which the docs' own prose omitted for a Sarvam
+            // example. Using the exact elevenlabs provider/voice/model from
+            // Bolna's documented example (known to pass validation) as a
+            // starting point -- tune for Hindi/Hinglish voice quality after
+            // a real test call in Phase 5, since this is a quality knob,
+            // not a correctness one.
             synthesizer: {
-              provider: 'sarvam',
+              provider: 'elevenlabs',
               provider_config: {
-                voice: 'meera',
-                language: 'hi-IN',
+                voice: 'Angelica',
+                voice_id: 'IkSv4tkouLJ6kYsQA7XD',
+                model: 'eleven_v4_turbo',
               },
               stream: true,
               buffer_size: 250,
