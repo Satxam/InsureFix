@@ -12,12 +12,11 @@ const pdfjsRoot = path.dirname(pdfjsPackageJsonPath);
 // Use the legacy (Node-compatible) build; point the worker at its matching file
 // so pdfjs doesn't try to fetch one from a CDN.
 const pdfjsLib = await import('pdfjs-dist/legacy/build/pdf.mjs');
-pdfjsLib.GlobalWorkerOptions.workerSrc = path.join(
-  pdfjsRoot,
-  'legacy',
-  'build',
-  'pdf.worker.mjs'
-);
+// Same class of bug as standardFontDataUrl below: pdfjs treats this as a
+// URL, so a raw Windows path with backslashes is invalid there too.
+pdfjsLib.GlobalWorkerOptions.workerSrc = pathToFileURL(
+  path.join(pdfjsRoot, 'legacy', 'build', 'pdf.worker.mjs')
+).href;
 
 export class PolicyPdfError extends Error {
   constructor(code, message) {
