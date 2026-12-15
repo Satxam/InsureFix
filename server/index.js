@@ -10,6 +10,10 @@ import { chunkPages } from './pdf/chunk.js';
 import { buildIndex } from './search/index.js';
 import { buildOverview } from './overview.js';
 import { createSession, startSweeper } from './sessions.js';
+import { requireToolToken } from './middleware/auth.js';
+import { rateLimitMiddleware } from './rateLimit.js';
+import { searchPolicy } from './tools/search_policy.js';
+import { showPolicyCard } from './tools/show_policy_card.js';
 
 const MAX_UPLOAD_BYTES = 20 * 1024 * 1024; // 20 MB, per §8
 
@@ -40,7 +44,19 @@ export function createApp() {
     });
   });
 
-  app.post('/api/policy', (req, res) => {
+  const uploadRateLimit = rateLimitMiddleware({
+    keyFn: (req) => `upload:${req.ip}`,
+    limit: 5,
+    windowMs: 60 * 1000,
+  });
+
+  const toolRateLimit = rateLimitMiddleware({
+    keyFn: (req) => `tool:${req.body?.session_id ?? req.ip}`,
+    limit: 60,
+    windowMs: 60 * 1000,
+  });
+
+  app.post('/api/policy', uploadRateLimit, (req, res) => {
     upload.single('file')(req, res, async (multerErr) => {
       if (multerErr) {
         if (multerErr.code === 'LIMIT_FILE_SIZE') {
@@ -96,6 +112,21 @@ export function createApp() {
         expires_at: new Date(session.expires_at).toISOString(),
       });
     });
+  });
+
+  // --- Bolna-facing tool endpoints (§6) ---
+  // All require Authorization: Bearer TOOL_TOKEN; unknown session -> SESSION_NOT_FOUND,
+  // never a fallback to another session (§9 isolation).
+  app.post('/tools/search_policy', requireToolToken, toolRateLimit, (req, res) => {
+    const { session_id, query } = req.body ?? {};
+    res.status(200).json(searchPolicy({ session_id, query }));
+  });
+
+  app.post('/tools/show_policy_card', requireToolToken, toolRateLimit, (req, res) => {
+    const { session_id, covered, not_covered, key_numbers, red_flags } = req.body ?? {};
+    res
+      .status(200)
+      .json(showPolicyCard({ session_id, covered, not_covered, key_numbers, red_flags }));
   });
 
   // 404 handler — typed error shape per §5.
