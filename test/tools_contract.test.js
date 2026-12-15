@@ -38,6 +38,27 @@ function authed(body) {
   };
 }
 
+test('tools accept Bolna\'s real auth shape: bare token with NO "Bearer " prefix', async () => {
+  // Verified live in Phase 4 probe P3 (a real test call): Bolna sends the
+  // custom-function api_token as the raw Authorization header value, with
+  // no scheme prefix. A regression here silently 401s every real tool call
+  // while every local/curl test (which does send "Bearer ...") keeps passing.
+  _clearAllForTests();
+  _clearRateLimitsForTests();
+  const { server, baseUrl } = startServer();
+  try {
+    const res = await fetch(`${baseUrl}/tools/search_policy`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: config.toolToken },
+      body: JSON.stringify({ session_id: 'does-not-exist', query: 'room rent' }),
+    });
+    assert.equal(res.status, 200);
+    assert.deepEqual(await res.json(), { found: false, error: 'SESSION_NOT_FOUND' });
+  } finally {
+    server.close();
+  }
+});
+
 test('tools require a valid bearer token: missing/wrong -> 401', async () => {
   _clearAllForTests();
   _clearRateLimitsForTests();
