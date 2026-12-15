@@ -97,22 +97,28 @@ async function main() {
   const copay = pick('co-payment');
   if (copay) items.push({ kind: 'red_flags', text: 'Co-payment applies above 60', page: copay.page, quote: copay.text });
 
+  // Each show_policy_card call REPLACES the session's whole card (matching
+  // how the real agent is meant to call it once per update, per §6/§7), so
+  // the fabricated item is folded into the SAME card object here rather
+  // than sent as a separate call — otherwise a second call would overwrite
+  // the first and the UI would show nothing at all, which looks like a bug
+  // but is really just this script submitting twice.
   const card = { session_id: sessionId };
   for (const item of items) {
     card[item.kind] = card[item.kind] ?? [];
     card[item.kind].push({ text: item.text, page: item.page, quote: item.quote });
   }
+  card.red_flags = card.red_flags ?? [];
+  card.red_flags.push({
+    text: 'Made up clause',
+    page: 1,
+    quote: 'this sentence does not appear anywhere in the real document',
+  });
 
-  console.log('\nSubmitting show_policy_card with real quotes from the above results...');
+  console.log('\nSubmitting show_policy_card with real quotes, plus one fabricated quote mixed in...');
   const cardResult = await callTool('show_policy_card', card);
   console.log(`  accepted=${cardResult.accepted} rejected=${JSON.stringify(cardResult.rejected)}`);
-
-  console.log('\nAlso submitting one fabricated quote, to show it gets rejected...');
-  const fabricated = await callTool('show_policy_card', {
-    session_id: sessionId,
-    red_flags: [{ text: 'Made up clause', page: 1, quote: 'this sentence does not appear anywhere in the real document' }],
-  });
-  console.log(`  accepted=${fabricated.accepted} rejected=${JSON.stringify(fabricated.rejected)}`);
+  console.log('  (the fabricated item should appear in "rejected" above, and never in the browser\'s card)');
 
   console.log('\nDone. If a browser tab has this session open, its Policy Card and Sources panels just updated live.');
 }
