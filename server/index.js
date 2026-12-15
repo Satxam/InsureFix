@@ -1,11 +1,31 @@
 // index.js — Express app, routes, error handler.
-// Phase 0: only /api/health exists. Later phases add /api/policy, /api/voice-session,
-// /api/session/:id, /tools/*, /webhooks/*.
 
 import express from 'express';
+import multer from 'multer';
 import { pathToFileURL } from 'node:url';
 import { config } from './config.js';
-import { log } from './log.js';
+import { log, sid6 } from './log.js';
+import { looksLikePdf, extractPdf, PolicyPdfError } from './pdf/extract.js';
+import { chunkPages } from './pdf/chunk.js';
+import { buildIndex } from './search/index.js';
+import { buildOverview } from './overview.js';
+import { createSession, startSweeper } from './sessions.js';
+
+const MAX_UPLOAD_BYTES = 20 * 1024 * 1024; // 20 MB, per §8
+
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: MAX_UPLOAD_BYTES },
+});
+
+// Map a PolicyPdfError's code to its HTTP status, per §5.
+const PDF_ERROR_STATUS = {
+  NOT_PDF: 415,
+  ENCRYPTED: 422,
+  SCANNED_PDF: 422,
+  EMPTY: 422,
+  TOO_LARGE: 413,
+};
 
 export function createApp() {
   const app = express();
@@ -17,6 +37,64 @@ export function createApp() {
       bolna_key: config.presence.bolna_key,
       tool_token: config.presence.tool_token,
       public_url: config.presence.public_url,
+    });
+  });
+
+  app.post('/api/policy', (req, res) => {
+    upload.single('file')(req, res, async (multerErr) => {
+      if (multerErr) {
+        if (multerErr.code === 'LIMIT_FILE_SIZE') {
+          return res.status(413).json({
+            error: { code: 'TOO_LARGE', message: `File exceeds the ${MAX_UPLOAD_BYTES / 1024 / 1024} MB limit.` },
+          });
+        }
+        log.error('upload_error', { message: multerErr.message });
+        return res.status(400).json({ error: { code: 'BAD_UPLOAD', message: 'Could not read the upload.' } });
+      }
+
+      const file = req.file;
+      if (!file) {
+        return res.status(415).json({
+          error: { code: 'NOT_PDF', message: 'No file field named "file" was received.' },
+        });
+      }
+
+      if (!looksLikePdf(file.buffer)) {
+        log.info('upload_rejected', { reason: 'NOT_PDF', bytes: file.buffer.length });
+        return res.status(415).json({ error: { code: 'NOT_PDF', message: 'This does not look like a PDF.' } });
+      }
+
+      let pages;
+      try {
+        ({ pages } = await extractPdf(file.buffer));
+      } catch (err) {
+        if (err instanceof PolicyPdfError) {
+          log.info('upload_rejected', { reason: err.code });
+          const status = PDF_ERROR_STATUS[err.code] ?? 422;
+          return res.status(status).json({ error: { code: err.code, message: err.message } });
+        }
+        log.error('extract_failed', { message: err.message });
+        return res.status(500).json({ error: { code: 'INTERNAL_ERROR', message: 'Could not process the PDF.' } });
+      } finally {
+        // Drop the uploaded buffer from memory as soon as extraction is done, per §8.
+        file.buffer = null;
+      }
+
+      const chunks = chunkPages(pages);
+      const index = buildIndex(chunks);
+      const overview = buildOverview(pages);
+      const chars = pages.reduce((sum, p) => sum + p.length, 0);
+
+      const session = createSession({ pages, index, overview, chars });
+
+      log.info('upload_ok', { sid6: sid6(session.id), pages: pages.length, chars });
+
+      return res.status(201).json({
+        session_id: session.id,
+        pages: pages.length,
+        chars,
+        expires_at: new Date(session.expires_at).toISOString(),
+      });
     });
   });
 
@@ -41,6 +119,7 @@ export function createApp() {
 
 function main() {
   const app = createApp();
+  startSweeper();
   app.listen(config.port, () => {
     log.info('server_started', { port: config.port, node_env: config.nodeEnv });
   });
