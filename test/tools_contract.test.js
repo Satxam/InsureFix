@@ -253,3 +253,44 @@ test('show_policy_card: lists sent as JSON text are parsed; unparseable text bec
     server.close();
   }
 });
+
+test('add_card_item: verified point is added (page as text ok); fake quote, bad section and duplicate are rejected', async () => {
+  _clearAllForTests();
+  _clearRateLimitsForTests();
+  const { server, baseUrl } = startServer();
+  try {
+    const pdf = await buildTextPolicyPdf();
+    const { session_id } = await uploadPolicy(baseUrl, pdf);
+    const call = (body) =>
+      fetch(`${baseUrl}/tools/add_card_item`, authed({ session_id, ...body })).then((r) => r.json());
+
+    const real = { section: 'key_numbers', text: 'Sum insured', page: '2', quote: 'Sum insured is five lakh rupees per policy year' };
+    assert.deepEqual(await call(real), { accepted: true, page: 2 });
+    assert.equal((await call(real)).reason, 'DUPLICATE');
+    assert.equal((await call({ ...real, section: 'bogus' })).reason, 'BAD_SECTION');
+    assert.equal(
+      (await call({ section: 'red_flags', text: 'Fake', page: 2, quote: 'this exact sentence was never in the document' })).reason,
+      'QUOTE_NOT_FOUND'
+    );
+
+    const { getSession } = await import('../server/sessions.js');
+    const card = getSession(session_id).card;
+    assert.equal(card.key_numbers.length, 1);
+    assert.equal(card.red_flags.length, 0);
+  } finally {
+    server.close();
+  }
+});
+
+test('add_card_item: unknown session -> SESSION_NOT_FOUND, no auth -> 401', async () => {
+  _clearAllForTests();
+  const { server, baseUrl } = startServer();
+  try {
+    const r = await fetch(`${baseUrl}/tools/add_card_item`, authed({ session_id: 'nope', section: 'covered', text: 'x', page: 1, quote: 'x' }));
+    assert.equal((await r.json()).error, 'SESSION_NOT_FOUND');
+    const r2 = await fetch(`${baseUrl}/tools/add_card_item`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+    assert.equal(r2.status, 401);
+  } finally {
+    server.close();
+  }
+});

@@ -9,7 +9,9 @@ import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const LOG_DIR = path.join(__dirname, '..', 'logs');
-const LOG_FILE = path.join(LOG_DIR, 'app.log');
+// Test runs (node --test sets NODE_TEST_CONTEXT) log to their own file so
+// fake webhooks and uploads never look like live evidence in app.log.
+const LOG_FILE = path.join(LOG_DIR, process.env.NODE_TEST_CONTEXT ? 'test.log' : 'app.log');
 
 // Field names that must never appear with real values in a log line.
 const FORBIDDEN_KEYS = new Set([

@@ -22,6 +22,7 @@ import { requireToolToken } from './middleware/auth.js';
 import { rateLimitMiddleware } from './rateLimit.js';
 import { searchPolicy } from './tools/search_policy.js';
 import { showPolicyCard } from './tools/show_policy_card.js';
+import { addCardItem } from './tools/add_card_item.js';
 import { mintWebCallSession } from './bolna/client.js';
 import { handleBolnaWebhook } from './webhooks/bolna.js';
 
@@ -254,6 +255,13 @@ export function createApp() {
   app.post('/tools/search_policy', requireToolToken, toolRateLimit, (req, res) => {
     const { session_id, query } = req.body ?? {};
     res.status(200).json(searchPolicy({ session_id, query }));
+  });
+
+  // One verified Policy Card point per call -- the tool the agent uses (see
+  // tools/add_card_item.js for why). show_policy_card stays for compatibility.
+  app.post('/tools/add_card_item', requireToolToken, toolRateLimit, (req, res) => {
+    const { session_id, section, text, page, quote } = req.body ?? {};
+    res.status(200).json(addCardItem({ session_id, section, text, page, quote }));
   });
 
   app.post('/tools/show_policy_card', requireToolToken, toolRateLimit, (req, res) => {

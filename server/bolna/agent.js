@@ -35,7 +35,7 @@ export function buildAgentConfig({ publicBaseUrl, toolToken, mode = 'dev', agent
 
   const searchPolicyUrl = `${publicBaseUrl.replace(/\/$/, '')}/tools/search_policy`;
   const webhookUrl = `${publicBaseUrl.replace(/\/$/, '')}/webhooks/bolna?token=${encodeURIComponent(toolToken)}`;
-  const showCardUrl = `${publicBaseUrl.replace(/\/$/, '')}/tools/show_policy_card`;
+  const addCardItemUrl = `${publicBaseUrl.replace(/\/$/, '')}/tools/add_card_item`;
 
   return {
     agent_config: {
@@ -118,66 +118,24 @@ export function buildAgentConfig({ publicBaseUrl, toolToken, mode = 'dev', agent
                   },
                 },
                 {
-                  name: 'show_policy_card',
+                  name: 'add_card_item',
                   key: 'custom_task',
                   pre_call_message: ' ',
                   description:
-                    'REQUIRED once at the start, right after the six search_policy calls and BEFORE you speak the summary. Fills the on-screen Policy Card. Each item: plain-language text, its page number, and a short exact quote (12+ characters) copied word-for-word from a search result. Items whose quote is not in the document are rejected.',
+                    'Add ONE point to the on-screen Policy Card. Call it 4-8 times right after the six opening searches, one call per point, before speaking your summary. quote must be 12+ characters copied word-for-word from a search result; points whose quote is not in the document are rejected.',
                   parameters: {
                     type: 'object',
                     properties: {
-                      covered: {
-                        type: 'array',
-                        items: {
-                          type: 'object',
-                          properties: {
-                            text: { type: 'string', description: 'Plain-language point, max 120 characters.' },
-                            page: { type: 'integer', description: 'Page number from the search result.' },
-                            quote: { type: 'string', description: 'Exact words copied from that search result.' },
-                          },
-                          required: ['text', 'page', 'quote'],
-                        },
+                      section: {
+                        type: 'string',
+                        enum: ['covered', 'not_covered', 'key_numbers', 'red_flags'],
+                        description: 'Which part of the card this point belongs to.',
                       },
-                      not_covered: {
-                        type: 'array',
-                        items: {
-                          type: 'object',
-                          properties: {
-                            text: { type: 'string', description: 'Plain-language point, max 120 characters.' },
-                            page: { type: 'integer', description: 'Page number from the search result.' },
-                            quote: { type: 'string', description: 'Exact words copied from that search result.' },
-                          },
-                          required: ['text', 'page', 'quote'],
-                        },
-                      },
-                      key_numbers: {
-                        type: 'array',
-                        items: {
-                          type: 'object',
-                          properties: {
-                            text: { type: 'string', description: 'Plain-language point, max 120 characters.' },
-                            page: { type: 'integer', description: 'Page number from the search result.' },
-                            quote: { type: 'string', description: 'Exact words copied from that search result.' },
-                          },
-                          required: ['text', 'page', 'quote'],
-                        },
-                      },
-                      red_flags: {
-                        type: 'array',
-                        items: {
-                          type: 'object',
-                          properties: {
-                            text: { type: 'string', description: 'Plain-language point, max 120 characters.' },
-                            page: { type: 'integer', description: 'Page number from the search result.' },
-                            quote: { type: 'string', description: 'Exact words copied from that search result.' },
-                          },
-                          required: ['text', 'page', 'quote'],
-                        },
-                      },
+                      text: { type: 'string', description: 'Plain-language point in English, max 120 characters.' },
+                      page: { type: 'integer', description: 'Page number from the search result.' },
+                      quote: { type: 'string', description: 'Exact words copied from that search result.' },
                     },
-                    // All four required so Bolna's %(name)s param template always
-                    // has every key (use [] for an empty section).
-                    required: ['covered', 'not_covered', 'key_numbers', 'red_flags'],
+                    required: ['section', 'text', 'page', 'quote'],
                   },
                 },
               ],
@@ -191,16 +149,16 @@ export function buildAgentConfig({ publicBaseUrl, toolToken, mode = 'dev', agent
                   // substitution (UNVERIFIED syntax, see file header).
                   param: JSON.stringify({ session_id: '%(session_id)s', query: '%(query)s' }),
                 },
-                show_policy_card: {
+                add_card_item: {
                   method: 'POST',
-                  url: showCardUrl,
+                  url: addCardItemUrl,
                   api_token: toolToken,
                   param: JSON.stringify({
                     session_id: '%(session_id)s',
-                    covered: '%(covered)s',
-                    not_covered: '%(not_covered)s',
-                    key_numbers: '%(key_numbers)s',
-                    red_flags: '%(red_flags)s',
+                    section: '%(section)s',
+                    text: '%(text)s',
+                    page: '%(page)s',
+                    quote: '%(quote)s',
                   }),
                 },
               },

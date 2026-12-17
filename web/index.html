@@ -2,7 +2,8 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#F2EFE6" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>InsureFix</title>
   <link rel="icon" href="brand/mark.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="styles.css" />
@@ -31,7 +32,7 @@
         <strong class="banner__title"></strong>
         <span class="banner__text"></span>
       </div>
-      <button class="banner__close" type="button" aria-label="Dismiss message">×</button>
+      <button class="banner__close" type="button" aria-label="Dismiss message"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M6.4 5 5 6.4 10.6 12 5 17.6 6.4 19l5.6-5.6 5.6 5.6 1.4-1.4-5.6-5.6L19 6.4 17.6 5 12 10.6z"/></svg></button>
     </div>
 
     <!-- 1. Empty -->
@@ -84,7 +85,6 @@
         </div>
 
         <div class="identity">
-          <svg class="identity__badge" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="19" fill="#2F4A3C"/><circle cx="22" cy="17" r="5" fill="#F2EFE6"/><path d="M22 28v12.5c0 5.2 4.2 6.8 7.6 3.4L50 22" fill="none" stroke="#F2EFE6" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
           <span class="identity__name">InsureFix assistant</span>
         </div>
         <div id="call-status" class="call-status" data-state="idle">
@@ -99,8 +99,8 @@
       </div>
 
       <!-- Analysis progress: shown from call start until the card arrives -->
-      <section id="analysis" class="panel analysis" hidden aria-labelledby="analysis-title">
-        <h2 id="analysis-title" class="panel__title">
+      <section id="analysis" class="section analysis" hidden aria-labelledby="analysis-title">
+        <h2 id="analysis-title" class="section__title">
           <span class="spinner spinner--sm" aria-hidden="true"></span>
           Analysing your policy
         </h2>
@@ -108,20 +108,27 @@
       </section>
 
       <!-- Policy card: hidden until analysis is done -->
-      <section id="card-panel" class="panel card-panel" hidden aria-labelledby="card-title">
-        <h2 id="card-title" class="panel__title">Your policy at a glance</h2>
-        <p class="panel__sub">Every point is checked word-for-word against your document.</p>
+      <section id="card-panel" class="section card-panel" hidden aria-labelledby="card-title">
+        <h2 id="card-title" class="section__title">Your policy at a glance</h2>
+        <p class="section__sub">Every point is checked word-for-word against your document.</p>
         <div id="card-content" class="card-grid"></div>
       </section>
 
-      <section class="panel sources-panel" aria-labelledby="sources-title">
-        <h2 id="sources-title" class="panel__title">What the assistant read</h2>
-        <p class="panel__sub">Passages from your policy, newest first.</p>
+      <section class="section sources-panel" aria-labelledby="sources-title">
+        <h2 id="sources-title" class="section__title">What the assistant read</h2>
+        <p class="section__sub">Passages from your policy, newest first.</p>
         <div id="sources-content" class="sources">
           <p class="empty-note">Start talking — passages the assistant looks up will appear here with their page numbers.</p>
         </div>
       </section>
     </section>
+
+    <!-- Keeps the call control reachable once the stage scrolls away -->
+    <div id="mini-bar" class="mini-bar" hidden>
+      <span class="call-status__dot" aria-hidden="true"></span>
+      <span id="mini-status" class="mini-bar__status"></span>
+      <button id="mini-end" class="mini-bar__button" type="button">End call</button>
+    </div>
 
     <div id="live-region" class="visually-hidden" aria-live="polite"></div>
   </main>

@@ -69,6 +69,9 @@
     cardContent: $('card-content'),
     sourcesContent: $('sources-content'),
     live: $('live-region'),
+    miniBar: $('mini-bar'),
+    miniStatus: $('mini-status'),
+    miniEnd: $('mini-end'),
   };
 
   // --- state --------------------------------------------------------------
@@ -146,6 +149,21 @@
         ? 'Your summary stays on this page until you close it.'
         : 'Use headphones so the assistant doesn’t hear itself.';
     els.deleteButton.hidden = phase === 'ended';
+    els.miniStatus.textContent = STATUS_TEXT[phase];
+    updateMiniBar();
+  }
+
+  // Compact End-call bar: only during a live call, only while the main
+  // button is scrolled out of view (so it is never shown twice).
+  let talkButtonVisible = true;
+  function updateMiniBar() {
+    els.miniBar.hidden = !(isLive() && !talkButtonVisible);
+  }
+  if ('IntersectionObserver' in window) {
+    new IntersectionObserver(([entry]) => {
+      talkButtonVisible = entry.isIntersecting;
+      updateMiniBar();
+    }).observe(els.talkButton);
   }
 
   // --- upload -------------------------------------------------------------
@@ -515,6 +533,7 @@
     else startCall();
   });
   els.deleteButton.addEventListener('click', deleteNow);
+  els.miniEnd.addEventListener('click', endCall);
   els.banner.querySelector('.banner__close').addEventListener('click', clearBanner);
 
   window.addEventListener('pagehide', () => {
