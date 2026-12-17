@@ -63,6 +63,9 @@ export function handleBolnaWebhook(req, res) {
     status_seen: status ?? 'none',
     sid6: sessionId ? sid6(sessionId) : 'none',
     terminal: isTerminal,
+    // P4 probe aid: top-level key NAMES only (never values) so the real
+    // payload shape can be read from the log without logging content.
+    keys: Object.keys(req.body ?? {}).sort().join(','),
   });
 
   if (isTerminal && sessionId) {

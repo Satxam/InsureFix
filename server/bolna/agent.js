@@ -34,11 +34,15 @@ export function buildAgentConfig({ publicBaseUrl, toolToken, mode = 'dev', agent
   if (!toolToken) throw new Error('buildAgentConfig requires toolToken');
 
   const searchPolicyUrl = `${publicBaseUrl.replace(/\/$/, '')}/tools/search_policy`;
+  const webhookUrl = `${publicBaseUrl.replace(/\/$/, '')}/webhooks/bolna?token=${encodeURIComponent(toolToken)}`;
   const showCardUrl = `${publicBaseUrl.replace(/\/$/, '')}/tools/show_policy_card`;
 
   return {
     agent_config: {
       agent_name: agentName,
+      // Status-update webhook (§10). Field name UNVERIFIED pending P4 -- sync
+      // reads the agent back to confirm Bolna actually stored it.
+      webhook_url: webhookUrl,
       agent_welcome_message: 'नमस्ते! मैंने आपकी पॉलिसी पढ़ ली है। आप मुझसे कुछ भी पूछ सकते हैं।',
       tasks: [
         {
