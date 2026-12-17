@@ -136,7 +136,7 @@
     els.callHint.textContent =
       phase === 'ended'
         ? 'Your summary stays on this page until you close it.'
-        : 'Use headphones so the agent doesn’t hear itself.';
+        : 'Use headphones so the assistant doesn’t hear itself.';
     els.deleteButton.hidden = phase === 'ended';
   }
 
@@ -312,7 +312,7 @@
     els.cardPanel.hidden = true;
     els.cardContent.innerHTML = '';
     els.sourcesContent.innerHTML =
-      '<p class="empty-note">Start talking — passages the agent looks up will appear here with their page numbers.</p>';
+      '<p class="empty-note">Start talking — passages the assistant looks up will appear here with their page numbers.</p>';
   }
 
   // --- mic meter (real input level, only while the mic is open) ------------
@@ -325,16 +325,18 @@
       analyser.fftSize = 256;
       ctx.createMediaStreamSource(stream).connect(analyser);
       const data = new Uint8Array(analyser.frequencyBinCount);
-      const bars = [...els.micMeter.children];
+      const bars = [...els.micMeter.querySelectorAll('span')];
+      const weights = bars.map((_, i) => 0.35 + 0.65 * Math.abs(Math.sin((i % 9) * 1.7 + 0.6)));
       mic = { stream, ctx, raf: 0 };
       els.micMeter.hidden = false;
+      els.session.classList.add('mic-live');
       const tick = () => {
         analyser.getByteTimeDomainData(data);
         let peak = 0;
         for (const v of data) peak = Math.max(peak, Math.abs(v - 128));
         const level = Math.min(1, peak / 64);
         bars.forEach((b, i) => {
-          const h = Math.max(0.15, Math.min(1, level * (1.4 - Math.abs(i - 2) * 0.3)));
+          const h = Math.max(0.12, Math.min(1, level * 1.6 * weights[i]));
           b.style.transform = `scaleY(${h})`;
         });
         mic.raf = requestAnimationFrame(tick);
@@ -352,6 +354,7 @@
     mic.ctx.close();
     mic = null;
     els.micMeter.hidden = true;
+    els.session.classList.remove('mic-live');
   }
 
   // --- voice ---------------------------------------------------------------
