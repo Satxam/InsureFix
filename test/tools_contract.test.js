@@ -1,9 +1,7 @@
 // Deterministic token for this test file, independent of whatever the
 // developer's real .env happens to contain. Set before any module that
 // loads config.js (dotenv never overwrites an already-set env var).
-process.env.TOOL_TOKEN = 'test-tool-token-0123456789abcdef';
-process.env.BOLNA_API_KEY = 'test-fake-bolna-key-should-never-leak';
-process.env.PUBLIC_BASE_URL = '';
+import './_env.js'; // must stay first: sets env before config.js loads
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

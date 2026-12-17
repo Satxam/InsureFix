@@ -1,5 +1,4 @@
-process.env.TOOL_TOKEN = 'test-tool-token-0123456789abcdef';
-process.env.PUBLIC_BASE_URL = '';
+import './_env.js'; // must stay first: sets env before config.js loads
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
