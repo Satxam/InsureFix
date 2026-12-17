@@ -200,3 +200,27 @@ test('webhook: non-terminal status -> session NOT deleted', async () => {
     server.close();
   }
 });
+
+test('webhook: real Bolna shape (P4) -- session_id under context_details.recipient_data', async () => {
+  _clearAllForTests();
+  _clearRateLimitsForTests();
+  const { server, baseUrl } = startServer();
+  try {
+    const { session_id } = await uploadPolicy(baseUrl);
+    const res = await fetch(`${baseUrl}/webhooks/bolna?token=${config.toolToken}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        id: 'exec-1',
+        status: 'call-disconnected',
+        transcript: 'not logged',
+        context_details: { recipient_data: { session_id, policy_overview: 'x' } },
+      }),
+    });
+    assert.equal(res.status, 200);
+    const gone = await fetch(`${baseUrl}/api/session/${session_id}`);
+    assert.equal(gone.status, 404);
+  } finally {
+    server.close();
+  }
+});

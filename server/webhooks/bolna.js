@@ -2,12 +2,12 @@
 // Always returns 200 (per §5) so Bolna never retries into a black hole;
 // auth is a token in the query string, compared in constant time.
 //
-// UNVERIFIED pending Phase 4 probe P4 (unknown U5): the exact payload shape
-// Bolna sends for a web call, which field names the status, and which
-// status value(s) are terminal. This handler takes a best-effort reading of
-// several plausible shapes/values and logs what it actually saw (via the
-// structured logger, with no call/transcript content) so a real webhook hit
-// can correct it. Update this file and §16 once P4's raw payload is seen.
+// VERIFIED LIVE (Phase 4 probe P4, real web call 2026-12-17): Bolna sends
+// the full execution record for web calls too. The status is in `status`;
+// one call sent "call-disconnected" and then "completed". Our user_data comes
+// back as context_details.recipient_data (so session_id is at
+// context_details.recipient_data.session_id), not at the top level. The
+// payload also carries the transcript -- never log anything but key names.
 
 import crypto from 'node:crypto';
 import { config } from '../config.js';
@@ -15,6 +15,7 @@ import { log, sid6 } from '../log.js';
 import { deleteSession } from '../sessions.js';
 
 const TERMINAL_STATUSES = new Set([
+  'call-disconnected', // seen live, arrives just before 'completed'
   'completed',
   'call-ended',
   'call_ended',
@@ -32,11 +33,12 @@ function constantTimeEquals(a, b) {
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
-// Best-effort extraction -- the real shape is unverified (see header).
+// Real path first (verified live, see header); the rest are fallbacks.
 function extractStatusAndSessionId(body) {
   const status =
     body?.status ?? body?.call_status ?? body?.event ?? body?.type ?? body?.state ?? null;
   const sessionId =
+    body?.context_details?.recipient_data?.session_id ?? // verified live (P4)
     body?.session_id ??
     body?.user_data?.session_id ??
     body?.metadata?.session_id ??
