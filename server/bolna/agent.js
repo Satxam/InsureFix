@@ -111,14 +111,58 @@ export function buildAgentConfig({ publicBaseUrl, toolToken, mode = 'dev', agent
                   name: 'show_policy_card',
                   key: 'custom_task',
                   description:
-                    'Call once near the start, after searching sum insured, exclusions, waiting periods, co-payment, room rent and sub-limits. Every item needs the page number and a short exact quote copied from a search result. Items whose quote is not in the document are rejected.',
+                    'REQUIRED once at the start, right after the six search_policy calls and BEFORE you speak the summary. Fills the on-screen Policy Card. Each item: plain-language text, its page number, and a short exact quote (12+ characters) copied word-for-word from a search result. Items whose quote is not in the document are rejected.',
                   parameters: {
                     type: 'object',
                     properties: {
-                      covered: { type: 'array', items: { type: 'object' } },
-                      not_covered: { type: 'array', items: { type: 'object' } },
-                      key_numbers: { type: 'array', items: { type: 'object' } },
-                      red_flags: { type: 'array', items: { type: 'object' } },
+                      covered: {
+                        type: 'array',
+                        items: {
+                          type: 'object',
+                          properties: {
+                            text: { type: 'string', description: 'Plain-language point, max 120 characters.' },
+                            page: { type: 'integer', description: 'Page number from the search result.' },
+                            quote: { type: 'string', description: 'Exact words copied from that search result.' },
+                          },
+                          required: ['text', 'page', 'quote'],
+                        },
+                      },
+                      not_covered: {
+                        type: 'array',
+                        items: {
+                          type: 'object',
+                          properties: {
+                            text: { type: 'string', description: 'Plain-language point, max 120 characters.' },
+                            page: { type: 'integer', description: 'Page number from the search result.' },
+                            quote: { type: 'string', description: 'Exact words copied from that search result.' },
+                          },
+                          required: ['text', 'page', 'quote'],
+                        },
+                      },
+                      key_numbers: {
+                        type: 'array',
+                        items: {
+                          type: 'object',
+                          properties: {
+                            text: { type: 'string', description: 'Plain-language point, max 120 characters.' },
+                            page: { type: 'integer', description: 'Page number from the search result.' },
+                            quote: { type: 'string', description: 'Exact words copied from that search result.' },
+                          },
+                          required: ['text', 'page', 'quote'],
+                        },
+                      },
+                      red_flags: {
+                        type: 'array',
+                        items: {
+                          type: 'object',
+                          properties: {
+                            text: { type: 'string', description: 'Plain-language point, max 120 characters.' },
+                            page: { type: 'integer', description: 'Page number from the search result.' },
+                            quote: { type: 'string', description: 'Exact words copied from that search result.' },
+                          },
+                          required: ['text', 'page', 'quote'],
+                        },
+                      },
                     },
                   },
                 },

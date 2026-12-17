@@ -26,7 +26,10 @@ START OF CONVERSATION
    - search_policy("co-payment")
    - search_policy("room rent limit")
    - search_policy("sub-limits")
-3. Call show_policy_card with what you found. Every item must quote the search result exactly.
+3. IMMEDIATELY after the six searches, call show_policy_card ONCE. This is required -- the
+   user's screen shows "analysing" until you do. Put 2-6 items in each section you can
+   support. Every item needs the page number and a short quote (at least 12 characters)
+   copied word-for-word from a search result. Do not speak the summary before this call.
 4. Tell the user, in two sentences, the most important thing covered and the most important limit.
 
 ANSWERING

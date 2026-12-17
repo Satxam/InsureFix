@@ -44,6 +44,22 @@ const PDF_ERROR_STATUS = {
   TOO_LARGE: 413,
 };
 
+// Turn a card list from Bolna into an array: real arrays pass through, JSON
+// text is parsed, anything else becomes [] (never guess at a value we
+// couldn't parse -- §18 lesson).
+function coerceList(value) {
+  if (Array.isArray(value)) return value;
+  if (typeof value === 'string' && value.trim()) {
+    try {
+      const parsed = JSON.parse(value);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+  return [];
+}
+
 export function createApp() {
   const app = express();
   app.use(express.json());
@@ -241,10 +257,18 @@ export function createApp() {
   });
 
   app.post('/tools/show_policy_card', requireToolToken, toolRateLimit, (req, res) => {
-    const { session_id, covered, not_covered, key_numbers, red_flags } = req.body ?? {};
-    res
-      .status(200)
-      .json(showPolicyCard({ session_id, covered, not_covered, key_numbers, red_flags }));
+    const body = req.body ?? {};
+    // Bolna's %(name)s param templating may deliver each list as a real
+    // array or as JSON text (UNVERIFIED until the first live card call).
+    // Accept both; log only the shape seen, never the content.
+    const shapes = {};
+    const lists = {};
+    for (const key of ['covered', 'not_covered', 'key_numbers', 'red_flags']) {
+      lists[key] = coerceList(body[key]);
+      shapes[key] = Array.isArray(body[key]) ? 'array' : typeof body[key];
+    }
+    log.info('card_param_shapes', { sid6: sid6(body.session_id), ...shapes });
+    res.status(200).json(showPolicyCard({ session_id: body.session_id, ...lists }));
   });
 
   // 404 handler — typed error shape per §5.

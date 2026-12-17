@@ -3,167 +3,86 @@
 // it may still exist server-side until its TTL or an explicit delete.
 
 (() => {
-  const ERROR_MESSAGES = {
-    TOO_LARGE: 'That file is too large (max 20 MB).',
-    NOT_PDF: 'That does not look like a PDF.',
-    SCANNED_PDF: 'This looks like a scanned PDF with no selectable text — OCR is not supported yet.',
-    ENCRYPTED: 'This PDF is password-protected. Please remove the password and try again.',
-    EMPTY: 'No readable text was found in this PDF.',
-    RATE_LIMITED: 'Too many uploads right now — please wait a minute and try again.',
-    SESSION_NOT_FOUND: 'This session has ended or expired.',
-    BAD_UPLOAD: 'Could not read the upload — please try again.',
-    INTERNAL_ERROR: 'Something went wrong on our end.',
+  // --- copy ---------------------------------------------------------------
+
+  // tone: error (red), warn (amber), info (blue). Every §5 code is mapped.
+  const MESSAGES = {
+    TOO_LARGE: ['warn', 'That file is too big', 'Policies up to 20 MB work. Try a smaller copy of the PDF.'],
+    NOT_PDF: ['warn', 'That isn’t a PDF', 'Please upload your policy as a PDF file.'],
+    SCANNED_PDF: ['warn', 'This looks like a scanned copy', 'It has no selectable text, so it can’t be read yet. Ask your insurer for the digital PDF.'],
+    ENCRYPTED: ['warn', 'This PDF is password-protected', 'Open it, save a copy without the password, and upload that.'],
+    EMPTY: ['warn', 'No readable text found', 'This PDF seems to be empty or image-only.'],
+    RATE_LIMITED: ['info', 'Too many uploads at once', 'Please wait a minute and try again.'],
+    SESSION_NOT_FOUND: ['info', 'This session has ended', 'Your policy was deleted. Upload it again to keep going.'],
+    ALREADY_ACTIVE: ['info', 'A call is already running', 'End the current call before starting another.'],
+    BOLNA_ERROR: ['error', 'Voice service didn’t respond', 'Please try starting the call again in a moment.'],
+    SDK_MISSING: ['error', 'Voice couldn’t load', 'Check your connection and refresh the page.'],
+    MIC_BLOCKED: ['warn', 'Microphone is blocked', 'Allow microphone access in your browser’s address bar, then try again.'],
+    CARD_TIMEOUT: ['info', 'Summary card isn’t ready', 'The agent didn’t finish the summary card. You can still ask it anything.'],
+    NETWORK: ['error', 'Can’t reach the server', 'Check your internet connection and try again.'],
+    BAD_UPLOAD: ['error', 'Upload didn’t go through', 'Please try again.'],
+    INTERNAL_ERROR: ['error', 'Something went wrong on our side', 'Please try again.'],
   };
 
+  // The six start-of-call searches the agent's prompt asks for (§7).
+  const TOPICS = [
+    { key: 'sum', label: 'Sum insured', match: /sum\s*insured/i },
+    { key: 'excl', label: 'Exclusions', match: /exclu/i },
+    { key: 'wait', label: 'Waiting periods', match: /waiting/i },
+    { key: 'copay', label: 'Co-payment', match: /co-?\s*pay/i },
+    { key: 'room', label: 'Room rent limit', match: /room/i },
+    { key: 'sub', label: 'Sub-limits', match: /sub-?\s*limit/i },
+  ];
+
+  const SECTIONS = [
+    ['covered', 'Covered', 'good'],
+    ['not_covered', 'Not covered', 'bad'],
+    ['key_numbers', 'Key numbers', 'neutral'],
+    ['red_flags', 'Watch out for', 'warn'],
+  ];
+
+  const CARD_TIMEOUT_MS = 90_000;
+
+  // --- elements -----------------------------------------------------------
+
+  const $ = (id) => document.getElementById(id);
   const els = {
-    errorBanner: document.getElementById('error-banner'),
-    emptyState: document.getElementById('empty-state'),
-    readingState: document.getElementById('reading-state'),
-    readyState: document.getElementById('ready-state'),
-    fileInput: document.getElementById('file-input'),
-    dropzone: document.getElementById('empty-state'),
-    readyPages: document.getElementById('ready-pages'),
-    readyExpires: document.getElementById('ready-expires'),
-    deleteButton: document.getElementById('delete-button'),
-    cardContent: document.getElementById('card-content'),
-    sourcesContent: document.getElementById('sources-content'),
-    talkButton: document.getElementById('talk-button'),
-    micLevel: document.getElementById('mic-level'),
-    micLevelLabel: document.getElementById('mic-level-label'),
+    banner: $('banner'),
+    empty: $('empty-state'),
+    reading: $('reading-state'),
+    session: $('session-state'),
+    fileInput: $('file-input'),
+    dropzone: $('dropzone'),
+    docName: $('doc-name'),
+    docPages: $('doc-pages'),
+    docExpires: $('doc-expires'),
+    deleteButton: $('delete-button'),
+    callStatus: $('call-status'),
+    callStatusText: $('call-status-text'),
+    micMeter: $('mic-meter'),
+    talkButton: $('talk-button'),
+    talkLabel: $('talk-label'),
+    callHint: $('call-hint'),
+    analysis: $('analysis'),
+    analysisList: $('analysis-list'),
+    cardPanel: $('card-panel'),
+    cardContent: $('card-content'),
+    sourcesContent: $('sources-content'),
+    live: $('live-region'),
   };
+
+  // --- state --------------------------------------------------------------
 
   let sessionId = null;
   let eventSource = null;
-  let activeCall = null; // the BolnaWebCall instance, while a call is live
+  let activeCall = null;
+  let callPhase = 'idle'; // idle | connecting | on_call | ended
+  let cardShown = false;
+  let cardTimer = null;
+  let mic = null; // { stream, ctx, raf }
+  const topicsDone = new Set();
 
-  function showError(message) {
-    els.errorBanner.textContent = message;
-    els.errorBanner.hidden = false;
-  }
-
-  function clearError() {
-    els.errorBanner.hidden = true;
-    els.errorBanner.textContent = '';
-  }
-
-  function setState(state) {
-    els.emptyState.hidden = state !== 'empty';
-    els.readingState.hidden = state !== 'reading';
-    els.readyState.hidden = state !== 'ready';
-  }
-
-  function resetToEmpty() {
-    endVoiceCall();
-    if (eventSource) {
-      eventSource.close();
-      eventSource = null;
-    }
-    sessionId = null;
-    els.cardContent.innerHTML = '<p class="muted">Nothing yet — the card fills in once the agent has looked through your policy.</p>';
-    els.sourcesContent.innerHTML = '<p class="muted">Nothing yet — passages the agent found will appear here, with their page numbers.</p>';
-    setState('empty');
-  }
-
-  async function uploadFile(file) {
-    clearError();
-    setState('reading');
-
-    const form = new FormData();
-    form.append('file', file);
-
-    let res;
-    try {
-      res = await fetch('/api/policy', { method: 'POST', body: form });
-    } catch (err) {
-      showError('Could not reach the server — please check your connection.');
-      setState('empty');
-      return;
-    }
-
-    if (!res.ok) {
-      let code = 'INTERNAL_ERROR';
-      try {
-        const body = await res.json();
-        code = body?.error?.code ?? code;
-      } catch {
-        /* ignore parse failure */
-      }
-      showError(ERROR_MESSAGES[code] ?? `Upload failed (${code}).`);
-      setState('empty');
-      return;
-    }
-
-    const body = await res.json();
-    sessionId = body.session_id;
-    els.readyPages.textContent = `${body.pages}`;
-    els.readyExpires.textContent = new Date(body.expires_at).toLocaleTimeString();
-    setState('ready');
-    openEvents(sessionId);
-  }
-
-  function openEvents(id) {
-    eventSource = new EventSource(`/api/session/${id}/events`);
-
-    eventSource.addEventListener('card_updated', (e) => {
-      renderCard(JSON.parse(e.data).card);
-    });
-
-    eventSource.addEventListener('sources_shown', (e) => {
-      renderSources(JSON.parse(e.data).results ?? []);
-    });
-
-    eventSource.addEventListener('session_ended', () => {
-      resetToEmpty();
-    });
-
-    eventSource.addEventListener('deleted', () => {
-      resetToEmpty();
-    });
-
-    eventSource.onerror = () => {
-      // The browser's EventSource retries on its own; nothing to do here
-      // beyond letting it reconnect, unless the session is simply gone.
-    };
-  }
-
-  const SECTION_LABELS = {
-    covered: 'Covered',
-    not_covered: 'Not covered',
-    key_numbers: 'Key numbers',
-    red_flags: 'Red flags',
-  };
-
-  function renderCard(card) {
-    if (!card) return;
-    const parts = [];
-    for (const [key, label] of Object.entries(SECTION_LABELS)) {
-      const items = card[key] ?? [];
-      if (items.length === 0) continue;
-      parts.push(`<div class="card-section"><h3>${label}</h3>`);
-      for (const item of items) {
-        parts.push(
-          `<div class="card-item"><div>${escapeHtml(item.text)}</div><div class="page-badge">Page ${item.page}</div></div>`
-        );
-      }
-      parts.push('</div>');
-    }
-    els.cardContent.innerHTML = parts.length
-      ? parts.join('')
-      : '<p class="muted">No verified items yet.</p>';
-  }
-
-  function renderSources(results) {
-    if (results.length === 0) {
-      els.sourcesContent.innerHTML = '<p class="muted">The policy does not mention that.</p>';
-      return;
-    }
-    els.sourcesContent.innerHTML = results
-      .map(
-        (r) =>
-          `<div class="source-item"><div>${escapeHtml(r.text)}</div><div class="page-badge">Page ${r.page}</div></div>`
-      )
-      .join('');
-  }
+  // --- helpers ------------------------------------------------------------
 
   function escapeHtml(s) {
     const div = document.createElement('div');
@@ -171,38 +90,281 @@
     return div.innerHTML;
   }
 
-  async function deleteCurrentSession() {
-    if (!sessionId) return;
+  const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+  function announce(text) {
+    els.live.textContent = text;
+  }
+
+  function showBanner(code) {
+    const [tone, title, text] = MESSAGES[code] ?? MESSAGES.INTERNAL_ERROR;
+    els.banner.dataset.tone = tone;
+    els.banner.querySelector('.banner__title').textContent = title;
+    els.banner.querySelector('.banner__text').textContent = text;
+    els.banner.hidden = false;
+  }
+
+  function clearBanner() {
+    els.banner.hidden = true;
+  }
+
+  function setView(view) {
+    els.empty.hidden = view !== 'empty';
+    els.reading.hidden = view !== 'reading';
+    els.session.hidden = view !== 'session';
+  }
+
+  const STATUS_TEXT = {
+    idle: 'Ready when you are',
+    connecting: 'Connecting…',
+    on_call: 'On call',
+    ended: 'Call ended — your policy has been deleted',
+  };
+
+  function setCallPhase(phase) {
+    callPhase = phase;
+    els.callStatus.dataset.state = phase;
+    els.callStatusText.textContent = STATUS_TEXT[phase];
+    els.talkButton.dataset.mode =
+      phase === 'on_call' || phase === 'connecting' ? 'end' : phase === 'ended' ? 'restart' : 'start';
+    els.talkLabel.textContent = {
+      idle: 'Start talking',
+      connecting: 'Cancel',
+      on_call: 'End call',
+      ended: 'Check another policy',
+    }[phase];
+    els.callHint.textContent =
+      phase === 'ended'
+        ? 'Your summary stays on this page until you close it.'
+        : 'Use headphones so the agent doesn’t hear itself.';
+    els.deleteButton.hidden = phase === 'ended';
+  }
+
+  // --- upload -------------------------------------------------------------
+
+  async function uploadFile(file) {
+    clearBanner();
+    setView('reading');
+
+    const form = new FormData();
+    form.append('file', file);
+
+    let res;
     try {
-      await fetch(`/api/session/${sessionId}`, { method: 'DELETE' });
-    } finally {
-      resetToEmpty();
-    }
-  }
-
-  // --- voice (Phase 5) ---------------------------------------------------
-  // UNVERIFIED pending a real test call: Bolna's own docs disagreed with
-  // each other on @bolna/web-call's event and method names across cached
-  // copies. This uses the best-documented shape (call.start({userData}),
-  // an 'error' event, and a guess at lifecycle event names) but the exact
-  // names will very likely need a one-time correction once this is tried
-  // against a real call -- check the browser console for what actually
-  // fires and fix the .on(...) lines below to match.
-
-  function setTalkingUI(isTalking) {
-    els.talkButton.textContent = isTalking ? '⏹️ End call' : '🎙️ Talk';
-    els.micLevel.hidden = !isTalking;
-  }
-
-  async function startVoiceCall() {
-    if (!sessionId || activeCall) return;
-    if (typeof window.BolnaWebCall === 'undefined') {
-      showError('Voice isn’t available right now (the call SDK did not load).');
+      res = await fetch('/api/policy', { method: 'POST', body: form });
+    } catch {
+      showBanner('NETWORK');
+      setView('empty');
       return;
     }
 
-    clearError();
-    els.talkButton.disabled = true;
+    if (!res.ok) {
+      let code = 'INTERNAL_ERROR';
+      try {
+        code = (await res.json())?.error?.code ?? code;
+      } catch {
+        /* keep default */
+      }
+      showBanner(code);
+      setView('empty');
+      return;
+    }
+
+    const body = await res.json();
+    sessionId = body.session_id;
+    els.docName.textContent = file.name;
+    els.docPages.textContent = `${plural(body.pages, 'page')} ready`;
+    els.docExpires.textContent = new Date(body.expires_at).toLocaleTimeString([], {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+    resetPanels();
+    setCallPhase('idle');
+    setView('session');
+    openEvents(sessionId);
+    els.talkButton.focus();
+  }
+
+  // --- live events --------------------------------------------------------
+
+  function openEvents(id) {
+    eventSource = new EventSource(`/api/session/${id}/events`);
+    eventSource.addEventListener('card_updated', (e) => showCard(JSON.parse(e.data).card));
+    eventSource.addEventListener('sources_shown', (e) => {
+      const data = JSON.parse(e.data);
+      addSources(data.query ?? '', data.results ?? []);
+      markTopic(data.query ?? '');
+    });
+    eventSource.addEventListener('session_ended', sessionGone);
+    eventSource.addEventListener('deleted', sessionGone);
+  }
+
+  function closeEvents() {
+    if (eventSource) {
+      eventSource.close();
+      eventSource = null;
+    }
+  }
+
+  // Server-side data is gone. If we were on a call, keep what's on screen
+  // (§11 "Ended"); otherwise go back to the start.
+  function sessionGone() {
+    closeEvents();
+    sessionId = null;
+    if (callPhase === 'on_call' || callPhase === 'connecting' || cardShown || els.sourcesContent.querySelector('.source')) {
+      stopCall();
+      stopAnalysis();
+      setCallPhase('ended');
+    } else {
+      backToStart();
+    }
+  }
+
+  // --- analysis + card ----------------------------------------------------
+
+  function startAnalysis() {
+    if (cardShown) return;
+    topicsDone.clear();
+    els.analysisList.innerHTML = TOPICS.map(
+      (t) => `<li data-topic="${t.key}"><span class="check" aria-hidden="true"></span>${t.label}</li>`
+    ).join('');
+    els.analysis.hidden = false;
+    clearTimeout(cardTimer);
+    cardTimer = setTimeout(() => {
+      if (!cardShown && callPhase === 'on_call') {
+        stopAnalysis();
+        showBanner('CARD_TIMEOUT');
+      }
+    }, CARD_TIMEOUT_MS);
+  }
+
+  function markTopic(query) {
+    if (els.analysis.hidden) return;
+    for (const t of TOPICS) {
+      if (t.match.test(query) && !topicsDone.has(t.key)) {
+        topicsDone.add(t.key);
+        els.analysisList.querySelector(`[data-topic="${t.key}"]`)?.classList.add('done');
+      }
+    }
+  }
+
+  function stopAnalysis() {
+    clearTimeout(cardTimer);
+    els.analysis.hidden = true;
+  }
+
+  function showCard(card) {
+    if (!card) return;
+    stopAnalysis();
+    const blocks = [];
+    let total = 0;
+    for (const [key, label, tone] of SECTIONS) {
+      const items = card[key] ?? [];
+      if (!items.length) continue;
+      total += items.length;
+      blocks.push(
+        `<div class="card-section" data-tone="${tone}"><h3>${label}</h3><ul>` +
+          items
+            .map(
+              (it) =>
+                `<li><span>${escapeHtml(it.text)}</span><span class="page-badge page-badge--verified" title="Quote verified on this page">p. ${Number(it.page)}</span></li>`
+            )
+            .join('') +
+          '</ul></div>'
+      );
+    }
+    els.cardContent.innerHTML = total
+      ? blocks.join('')
+      : '<p class="empty-note">The agent’s summary points couldn’t be matched to your document, so none are shown. Ask it directly instead.</p>';
+    els.cardPanel.hidden = false;
+    els.cardPanel.classList.add('reveal');
+    cardShown = true;
+    announce(`Policy summary ready: ${plural(total, 'verified point')}.`);
+  }
+
+  function addSources(query, results) {
+    els.sourcesContent.querySelector('.empty-note')?.remove();
+    const group = document.createElement('div');
+    group.className = 'source-group reveal';
+    const head = query
+      ? `<div class="source-group__query">Looked up: <strong>${escapeHtml(query)}</strong></div>`
+      : '';
+    const body = results.length
+      ? results
+          .map(
+            (r) =>
+              `<blockquote class="source"><p>${escapeHtml(r.text)}</p><footer><span class="page-badge">Page ${Number(r.page)}</span><span class="source__label">quoted directly from your document</span></footer></blockquote>`
+          )
+          .join('')
+      : '<p class="source-none">Your policy doesn’t mention this.</p>';
+    group.innerHTML = head + body;
+    els.sourcesContent.prepend(group);
+    announce(
+      results.length
+        ? `Found ${plural(results.length, 'passage')}, page ${results.map((r) => r.page).join(', ')}.`
+        : 'Not mentioned in the policy.'
+    );
+  }
+
+  function resetPanels() {
+    cardShown = false;
+    stopAnalysis();
+    els.cardPanel.hidden = true;
+    els.cardContent.innerHTML = '';
+    els.sourcesContent.innerHTML =
+      '<p class="empty-note">Start talking — passages the agent looks up will appear here with their page numbers.</p>';
+  }
+
+  // --- mic meter (real input level, only while the mic is open) ------------
+
+  async function startMicMeter() {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const ctx = new AudioContext();
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 256;
+      ctx.createMediaStreamSource(stream).connect(analyser);
+      const data = new Uint8Array(analyser.frequencyBinCount);
+      const bars = [...els.micMeter.children];
+      mic = { stream, ctx, raf: 0 };
+      els.micMeter.hidden = false;
+      const tick = () => {
+        analyser.getByteTimeDomainData(data);
+        let peak = 0;
+        for (const v of data) peak = Math.max(peak, Math.abs(v - 128));
+        const level = Math.min(1, peak / 64);
+        bars.forEach((b, i) => {
+          const h = Math.max(0.15, Math.min(1, level * (1.4 - Math.abs(i - 2) * 0.3)));
+          b.style.transform = `scaleY(${h})`;
+        });
+        mic.raf = requestAnimationFrame(tick);
+      };
+      tick();
+    } catch {
+      els.micMeter.hidden = true; // the call itself still works
+    }
+  }
+
+  function stopMicMeter() {
+    if (!mic) return;
+    cancelAnimationFrame(mic.raf);
+    mic.stream.getTracks().forEach((t) => t.stop());
+    mic.ctx.close();
+    mic = null;
+    els.micMeter.hidden = true;
+  }
+
+  // --- voice ---------------------------------------------------------------
+
+  async function startCall() {
+    if (!sessionId || activeCall || callPhase === 'connecting') return;
+    if (typeof window.BolnaWebCall === 'undefined') {
+      showBanner('SDK_MISSING');
+      return;
+    }
+    clearBanner();
+    setCallPhase('connecting');
+
     try {
       const res = await fetch('/api/voice-session', {
         method: 'POST',
@@ -210,81 +372,127 @@
         body: JSON.stringify({ session_id: sessionId }),
       });
       if (!res.ok) {
-        let code = 'INTERNAL_ERROR';
+        let code = 'BOLNA_ERROR';
         try {
           code = (await res.json())?.error?.code ?? code;
         } catch {
-          /* ignore parse failure */
+          /* keep default */
         }
-        showError(
-          code === 'ALREADY_ACTIVE'
-            ? 'A call is already active for this policy.'
-            : 'Could not start the call — please try again.'
-        );
+        showBanner(code);
+        setCallPhase('idle');
         return;
       }
       const session = await res.json();
-
       const call = new window.BolnaWebCall({ session });
-      call.on?.('error', (err) => {
-        showError(`Call error: ${err?.message ?? err?.code ?? 'unknown'}`);
-        endVoiceCall();
+      call.on?.('error', () => {
+        showBanner('BOLNA_ERROR');
+        endCall();
       });
-      call.on?.('end', () => endVoiceCall());
-      call.on?.('call-end', () => endVoiceCall());
+      call.on?.('end', () => endCall());
+      call.on?.('call-end', () => endCall());
 
       await call.start({ session });
+      if (callPhase !== 'connecting') {
+        // user pressed Cancel while connecting
+        try { call.stop?.(); } catch { /* ignore */ }
+        return;
+      }
       activeCall = call;
-      setTalkingUI(true);
+      setCallPhase('on_call');
+      startMicMeter();
+      startAnalysis();
     } catch (err) {
-      showError('Could not start the call — please try again.');
-    } finally {
-      els.talkButton.disabled = false;
+      showBanner(err?.name === 'NotAllowedError' ? 'MIC_BLOCKED' : 'BOLNA_ERROR');
+      setCallPhase('idle');
     }
   }
 
-  function endVoiceCall() {
+  function stopCall() {
+    stopMicMeter();
     if (activeCall) {
       try {
         (activeCall.stop ?? activeCall.end ?? activeCall.hangup ?? activeCall.disconnect)?.call(activeCall);
       } catch {
-        /* best-effort cleanup */
+        /* best-effort */
       }
       activeCall = null;
     }
-    setTalkingUI(false);
   }
 
-  // --- wiring ---
+  // User (or SDK) ended the call: hang up and tell the server, which
+  // deletes the session (§10) -- the 'deleted' event then moves us to Ended.
+  function endCall() {
+    const wasLive = callPhase === 'on_call' || callPhase === 'connecting';
+    stopCall();
+    stopAnalysis();
+    if (!wasLive) return;
+    if (sessionId) {
+      setCallPhase('ended');
+      fetch(`/api/session/${sessionId}/end`, { method: 'POST', keepalive: true }).catch(() => {});
+    } else {
+      setCallPhase('ended');
+    }
+  }
+
+  async function deleteNow() {
+    if (!sessionId) return;
+    const id = sessionId;
+    stopCall();
+    closeEvents();
+    sessionId = null;
+    try {
+      await fetch(`/api/session/${id}`, { method: 'DELETE' });
+    } catch {
+      /* the TTL sweep still removes it */
+    }
+    backToStart();
+  }
+
+  function backToStart() {
+    stopCall();
+    closeEvents();
+    sessionId = null;
+    resetPanels();
+    setCallPhase('idle');
+    els.fileInput.value = '';
+    setView('empty');
+  }
+
+  // --- wiring ----------------------------------------------------------------
 
   els.fileInput.addEventListener('change', (e) => {
     const file = e.target.files?.[0];
     if (file) uploadFile(file);
   });
-
-  els.dropzone.addEventListener('dragover', (e) => e.preventDefault());
+  els.dropzone.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      els.fileInput.click();
+    }
+  });
+  els.dropzone.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    els.dropzone.classList.add('is-over');
+  });
+  els.dropzone.addEventListener('dragleave', () => els.dropzone.classList.remove('is-over'));
   els.dropzone.addEventListener('drop', (e) => {
     e.preventDefault();
+    els.dropzone.classList.remove('is-over');
     const file = e.dataTransfer?.files?.[0];
     if (file) uploadFile(file);
   });
 
-  els.deleteButton.addEventListener('click', deleteCurrentSession);
-
   els.talkButton.addEventListener('click', () => {
-    if (activeCall) {
-      endVoiceCall();
-    } else {
-      startVoiceCall();
-    }
+    if (callPhase === 'on_call' || callPhase === 'connecting') endCall();
+    else if (callPhase === 'ended') backToStart();
+    else startCall();
   });
+  els.deleteButton.addEventListener('click', deleteNow);
+  els.banner.querySelector('.banner__close').addEventListener('click', clearBanner);
 
-  // Best-effort cleanup if the tab is closed mid-session (§3/§10).
   window.addEventListener('pagehide', () => {
-    if (sessionId) {
-      navigator.sendBeacon?.(`/api/session/${sessionId}/end`);
-    }
+    if (sessionId) navigator.sendBeacon?.(`/api/session/${sessionId}/end`);
   });
 
-  setState('empty');
+  setView('empty');
 })();

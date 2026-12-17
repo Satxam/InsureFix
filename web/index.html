@@ -5,68 +5,110 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>InsureFix</title>
   <link rel="stylesheet" href="styles.css" />
-  <!-- UNVERIFIED pending a real test call: Bolna's own docs disagreed with
-       each other across cached copies on the web-call SDK's exact version,
-       CDN path, and event/method names. This is the best-sourced guess
-       (v3.1.0, jsdelivr GitHub-release mirror); if it 404s or
-       window.BolnaWebCall is undefined, check the real package on npm. -->
+  <!-- @bolna/web-call SDK. Event names are verified against a real call in
+       Phase 7 §4 (U8); until then app.js only relies on start/stop. -->
   <script src="https://cdn.jsdelivr.net/gh/bolna-ai/web-call@v3.1.0/dist/bolna-web-call.min.js" defer></script>
 </head>
 <body>
-  <main class="app">
-    <header class="app__header">
-      <h1>InsureFix</h1>
-      <p class="privacy-line">
-        Your policy is read only for this session and deleted when it ends — nothing is ever saved to disk.
+  <header class="topbar">
+    <div class="topbar__inner">
+      <div class="brand">
+        <span class="brand__mark" aria-hidden="true">IF</span>
+        <span class="brand__name">InsureFix</span>
+      </div>
+      <p class="topbar__privacy">
+        <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5l-8-3z"/></svg>
+        Kept in memory for this session only — never saved
       </p>
-    </header>
+    </div>
+  </header>
 
-    <section id="error-banner" class="error-banner" hidden></section>
+  <main class="page">
+    <div id="banner" class="banner" role="alert" hidden>
+      <span class="banner__icon" aria-hidden="true"></span>
+      <div class="banner__body">
+        <strong class="banner__title"></strong>
+        <span class="banner__text"></span>
+      </div>
+      <button class="banner__close" type="button" aria-label="Dismiss message">×</button>
+    </div>
 
-    <section id="empty-state" class="panel dropzone">
-      <p>Drop your insurance policy PDF here, or</p>
-      <label class="button">
-        Choose file
-        <input id="file-input" type="file" accept="application/pdf" hidden />
+    <!-- 1. Empty -->
+    <section id="empty-state" class="stage">
+      <h1 class="stage__title">Understand your insurance policy — just ask.</h1>
+      <p class="stage__lead">Upload your policy PDF, then talk to it in Hindi, English or Hinglish. Every answer comes from your own document, with the page it’s on.</p>
+      <label id="dropzone" class="dropzone" tabindex="0">
+        <svg class="dropzone__icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6zm0 2.5L17.5 8H14V4.5zM12 11l4 4h-3v4h-2v-4H8l4-4z"/></svg>
+        <span class="dropzone__main">Drop your policy PDF here</span>
+        <span class="dropzone__sub">or <span class="link">choose a file</span> · text PDFs up to 20 MB</span>
+        <input id="file-input" type="file" accept="application/pdf" class="visually-hidden" />
       </label>
     </section>
 
-    <section id="reading-state" class="panel" hidden>
+    <!-- 2. Reading -->
+    <section id="reading-state" class="stage stage--center" hidden>
       <div class="spinner" aria-hidden="true"></div>
-      <p>Reading your policy…</p>
+      <p class="stage__lead">Reading your policy…</p>
+      <p class="muted">This usually takes a few seconds.</p>
     </section>
 
-    <section id="ready-state" class="panel" hidden>
-      <div class="ready-summary">
-        <p><strong id="ready-pages"></strong> pages ready.</p>
-        <p class="muted">Session expires at <span id="ready-expires"></span>.</p>
-        <div class="ready-actions">
-          <button id="talk-button" class="button">🎙️ Talk</button>
-          <button id="delete-button" class="button button--danger">Delete</button>
-        </div>
-        <p class="muted hint">Use headphones for the best experience.</p>
-        <div id="mic-level" class="mic-level" hidden>
-          <span class="mic-level__dot" aria-hidden="true"></span>
-          <span id="mic-level-label">Listening…</span>
-        </div>
-      </div>
-
-      <div class="panels">
-        <div class="panel card-panel">
-          <h2>Policy Card</h2>
-          <div id="card-content" class="card-content">
-            <p class="muted">Nothing yet — the card fills in once the agent has looked through your policy.</p>
+    <!-- 3. Ready / on call -->
+    <section id="session-state" hidden>
+      <div class="session-bar">
+        <div class="doc">
+          <svg class="doc__icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6zm0 2.5L17.5 8H14V4.5z"/></svg>
+          <div>
+            <div id="doc-name" class="doc__name"></div>
+            <div class="doc__meta"><span id="doc-pages"></span> · deleted at <span id="doc-expires"></span></div>
           </div>
         </div>
-
-        <div class="panel sources-panel">
-          <h2>Sources</h2>
-          <div id="sources-content" class="sources-content">
-            <p class="muted">Nothing yet — passages the agent found will appear here, with their page numbers.</p>
-          </div>
-        </div>
+        <button id="delete-button" class="quiet-action" type="button">
+          <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 3h6l1 2h4v2H4V5h4l1-2zm-3 6h12l-1 12H7L6 9z"/></svg>
+          Delete now
+        </button>
       </div>
+
+      <div class="call-card">
+        <div id="call-status" class="call-status" data-state="idle">
+          <span class="call-status__dot" aria-hidden="true"></span>
+          <span id="call-status-text">Ready when you are</span>
+        </div>
+        <div id="mic-meter" class="mic-meter" hidden aria-hidden="true">
+          <span></span><span></span><span></span><span></span><span></span>
+        </div>
+        <button id="talk-button" class="talk-button" type="button">
+          <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V21h2v-3.1A7 7 0 0 0 19 11h-2z"/></svg>
+          <span id="talk-label">Start talking</span>
+        </button>
+        <p id="call-hint" class="muted call-hint">Use headphones so the agent doesn’t hear itself.</p>
+      </div>
+
+      <!-- Analysis progress: shown from call start until the card arrives -->
+      <section id="analysis" class="panel analysis" hidden aria-labelledby="analysis-title">
+        <h2 id="analysis-title" class="panel__title">
+          <span class="spinner spinner--sm" aria-hidden="true"></span>
+          Analysing your policy
+        </h2>
+        <ul id="analysis-list" class="checklist"></ul>
+      </section>
+
+      <!-- Policy card: hidden until analysis is done -->
+      <section id="card-panel" class="panel card-panel" hidden aria-labelledby="card-title">
+        <h2 id="card-title" class="panel__title">Your policy at a glance</h2>
+        <p class="panel__sub">Every point is checked word-for-word against your document.</p>
+        <div id="card-content" class="card-grid"></div>
+      </section>
+
+      <section class="panel sources-panel" aria-labelledby="sources-title">
+        <h2 id="sources-title" class="panel__title">What the agent read</h2>
+        <p class="panel__sub">Passages from your policy, newest first.</p>
+        <div id="sources-content" class="sources">
+          <p class="empty-note">Start talking — passages the agent looks up will appear here with their page numbers.</p>
+        </div>
+      </section>
     </section>
+
+    <div id="live-region" class="visually-hidden" aria-live="polite"></div>
   </main>
 
   <script src="app.js"></script>

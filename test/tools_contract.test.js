@@ -227,3 +227,29 @@ test('prompt-injection content in the document is returned as inert data, never 
     server.close();
   }
 });
+
+test('show_policy_card: lists sent as JSON text are parsed; unparseable text becomes empty', async () => {
+  _clearAllForTests();
+  _clearRateLimitsForTests();
+  const { server, baseUrl } = startServer();
+  try {
+    const pdf = await buildTextPolicyPdf();
+    const { session_id } = await uploadPolicy(baseUrl, pdf);
+    const res = await fetch(
+      `${baseUrl}/tools/show_policy_card`,
+      authed({
+        session_id,
+        key_numbers: JSON.stringify([
+          { text: 'Sum insured', page: 2, quote: 'Sum insured is five lakh rupees per policy year' },
+        ]),
+        red_flags: "[{'text': 'python repr is not guessed at'}]",
+      })
+    );
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.accepted, 1);
+    assert.equal(body.rejected.length, 0);
+  } finally {
+    server.close();
+  }
+});
