@@ -103,9 +103,10 @@ export function buildAgentConfig({ publicBaseUrl, toolToken, mode = 'dev', agent
                   name: 'search_policy',
                   key: 'custom_task',
                   // Bolna defaults this to "Just give me a moment, I'll be back with
-                  // you." and speaks it before EVERY call (verified live: 4x in one
-                  // call). Empty = say nothing; the welcome line covers the pause.
-                  pre_call_message: '',
+                  // you." and speaks it before EVERY call (verified live: 4x, then 5x even
+                  // with '' stored -- Bolna treats empty as unset). A single space is the
+                  // next try: UNVERIFIED until a live call.
+                  pre_call_message: ' ',
                   description:
                     "Search the user's uploaded insurance policy. Call this BEFORE answering any question about their policy. Write the query in English insurance terms even if the user spoke Hindi, e.g. 'waiting period knee replacement', 'room rent limit', 'co-payment'. Returns passages with page numbers. found=false means the policy does not mention it.",
                   parameters: {
@@ -119,7 +120,7 @@ export function buildAgentConfig({ publicBaseUrl, toolToken, mode = 'dev', agent
                 {
                   name: 'show_policy_card',
                   key: 'custom_task',
-                  pre_call_message: '',
+                  pre_call_message: ' ',
                   description:
                     'REQUIRED once at the start, right after the six search_policy calls and BEFORE you speak the summary. Fills the on-screen Policy Card. Each item: plain-language text, its page number, and a short exact quote (12+ characters) copied word-for-word from a search result. Items whose quote is not in the document are rejected.',
                   parameters: {
