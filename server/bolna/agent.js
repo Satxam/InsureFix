@@ -43,7 +43,10 @@ export function buildAgentConfig({ publicBaseUrl, toolToken, mode = 'dev', agent
       // Status-update webhook (§10). Field name UNVERIFIED pending P4 -- sync
       // reads the agent back to confirm Bolna actually stored it.
       webhook_url: webhookUrl,
-      agent_welcome_message: 'नमस्ते! मैंने आपकी पॉलिसी पढ़ ली है। आप मुझसे कुछ भी पूछ सकते हैं।',
+      // Spoken once while the opening searches run, so the user knows why there
+      // is a short pause (replaces Bolna's per-tool-call filler, see below).
+      agent_welcome_message:
+        'नमस्ते! मैं InsureFix हूँ। आपकी पॉलिसी पढ़ने में बस कुछ सेकंड लगेंगे, फिर आप मुझसे कुछ भी पूछ सकते हैं।',
       tasks: [
         {
           task_type: 'conversation',
@@ -58,7 +61,9 @@ export function buildAgentConfig({ publicBaseUrl, toolToken, mode = 'dev', agent
               llm_config: {
                 provider: 'openai',
                 model: 'gpt-5.4-mini',
-                max_tokens: 200,
+                // 200 truncated the show_policy_card call (four lists of quotes)
+                // so it never reached us. Spoken replies stay short via the prompt.
+                max_tokens: 1500,
                 temperature: 1,
               },
             },
@@ -97,6 +102,10 @@ export function buildAgentConfig({ publicBaseUrl, toolToken, mode = 'dev', agent
                 {
                   name: 'search_policy',
                   key: 'custom_task',
+                  // Bolna defaults this to "Just give me a moment, I'll be back with
+                  // you." and speaks it before EVERY call (verified live: 4x in one
+                  // call). Empty = say nothing; the welcome line covers the pause.
+                  pre_call_message: '',
                   description:
                     "Search the user's uploaded insurance policy. Call this BEFORE answering any question about their policy. Write the query in English insurance terms even if the user spoke Hindi, e.g. 'waiting period knee replacement', 'room rent limit', 'co-payment'. Returns passages with page numbers. found=false means the policy does not mention it.",
                   parameters: {
@@ -110,6 +119,7 @@ export function buildAgentConfig({ publicBaseUrl, toolToken, mode = 'dev', agent
                 {
                   name: 'show_policy_card',
                   key: 'custom_task',
+                  pre_call_message: '',
                   description:
                     'REQUIRED once at the start, right after the six search_policy calls and BEFORE you speak the summary. Fills the on-screen Policy Card. Each item: plain-language text, its page number, and a short exact quote (12+ characters) copied word-for-word from a search result. Items whose quote is not in the document are rejected.',
                   parameters: {
@@ -164,6 +174,9 @@ export function buildAgentConfig({ publicBaseUrl, toolToken, mode = 'dev', agent
                         },
                       },
                     },
+                    // All four required so Bolna's %(name)s param template always
+                    // has every key (use [] for an empty section).
+                    required: ['covered', 'not_covered', 'key_numbers', 'red_flags'],
                   },
                 },
               ],
@@ -195,6 +208,12 @@ export function buildAgentConfig({ publicBaseUrl, toolToken, mode = 'dev', agent
           task_config: {
             call_terminate: CALL_TERMINATE_SECONDS[mode] ?? CALL_TERMINATE_SECONDS.dev,
             hangup_after_silence: 20,
+            // Let the agent end the call when the user asks (verified field
+            // names from GET /v2/agent; behaviour verified by a live call).
+            hangup_after_LLMCall: true,
+            call_cancellation_prompt:
+              "End the call when the user says goodbye or asks to end, stop or cut the call, in any language (e.g. 'bye', 'that's all', 'call band karo', 'बस, धन्यवाद', 'फ़ोन रखो').",
+            call_hangup_message: 'धन्यवाद! आपकी पॉलिसी इस सेशन के साथ हटा दी जाएगी। नमस्ते।',
             number_of_words_for_interruption: 2,
           },
         },

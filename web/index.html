@@ -4,6 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>InsureFix</title>
+  <link rel="icon" href="brand/mark.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="styles.css" />
   <!-- @bolna/web-call SDK. Event names are verified against a real call in
        Phase 7 §4 (U8); until then app.js only relies on start/stop. -->
@@ -12,10 +13,10 @@
 <body>
   <header class="topbar">
     <div class="topbar__inner">
-      <div class="brand">
-        <span class="brand__mark" aria-hidden="true">IF</span>
-        <span class="brand__name">InsureFix</span>
-      </div>
+      <a class="brand" href="/" aria-label="InsureFix home">
+        <svg class="brand__mark" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="19" fill="#2F4A3C"/><circle cx="22" cy="17" r="5" fill="#F2EFE6"/><path d="M22 28v12.5c0 5.2 4.2 6.8 7.6 3.4L50 22" fill="none" stroke="#F2EFE6" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span class="brand__name">insure<span class="brand__accent">fix</span></span>
+      </a>
       <p class="topbar__privacy">
         <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5l-8-3z"/></svg>
         Kept in memory for this session only — never saved
@@ -75,7 +76,7 @@
             <div class="waves__side waves__side--right"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
           </div>
           <div class="voice__tile" aria-hidden="true">
-            <svg class="voice__mark" viewBox="0 0 64 64"><path d="M32 6 12 13v15c0 13 8.6 24.6 20 28 11.4-3.4 20-15 20-28V13L32 6z" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/><path d="m23 32 6 6 12-13" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <svg class="voice__mark" viewBox="0 0 64 64"><circle cx="22" cy="17" r="5" fill="currentColor"/><path d="M22 28v12.5c0 5.2 4.2 6.8 7.6 3.4L50 22" fill="none" stroke="currentColor" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </div>
           <span id="mic-badge" class="voice__mic" aria-hidden="true">
             <svg viewBox="0 0 24 24"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V21h2v-3.1A7 7 0 0 0 19 11h-2z"/></svg>
@@ -83,7 +84,7 @@
         </div>
 
         <div class="identity">
-          <span class="identity__badge" aria-hidden="true">✱</span>
+          <svg class="identity__badge" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="19" fill="#2F4A3C"/><circle cx="22" cy="17" r="5" fill="#F2EFE6"/><path d="M22 28v12.5c0 5.2 4.2 6.8 7.6 3.4L50 22" fill="none" stroke="#F2EFE6" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
           <span class="identity__name">InsureFix assistant</span>
         </div>
         <div id="call-status" class="call-status" data-state="idle">

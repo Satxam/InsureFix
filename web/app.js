@@ -18,7 +18,7 @@
     BOLNA_ERROR: ['error', 'Voice service didn’t respond', 'Please try starting the call again in a moment.'],
     SDK_MISSING: ['error', 'Voice couldn’t load', 'Check your connection and refresh the page.'],
     MIC_BLOCKED: ['warn', 'Microphone is blocked', 'Allow microphone access in your browser’s address bar, then try again.'],
-    CARD_TIMEOUT: ['info', 'Summary card isn’t ready', 'The agent didn’t finish the summary card. You can still ask it anything.'],
+    CARD_TIMEOUT: ['info', 'Summary card isn’t ready', 'The assistant couldn’t finish the summary card. You can still ask it anything.'],
     NETWORK: ['error', 'Can’t reach the server', 'Check your internet connection and try again.'],
     BAD_UPLOAD: ['error', 'Upload didn’t go through', 'Please try again.'],
     INTERNAL_ERROR: ['error', 'Something went wrong on our side', 'Please try again.'],
@@ -82,6 +82,8 @@
   let mic = null; // { stream, ctx, raf }
   const topicsDone = new Set();
 
+  const isLive = () => ['connecting', 'on_call', 'analysing', 'answering'].includes(callPhase);
+
   // --- helpers ------------------------------------------------------------
 
   function escapeHtml(s) {
@@ -118,6 +120,8 @@
     idle: 'Ready when you are',
     connecting: 'Connecting…',
     on_call: 'On call',
+    analysing: 'Reading your policy — one moment…',
+    answering: 'Ready — ask me anything',
     ended: 'Call ended — your policy has been deleted',
   };
 
@@ -125,12 +129,16 @@
     callPhase = phase;
     els.callStatus.dataset.state = phase;
     els.callStatusText.textContent = STATUS_TEXT[phase];
+    const live = phase === 'on_call' || phase === 'analysing' || phase === 'answering';
+    els.callStatus.dataset.state = live ? 'on_call' : phase;
     els.talkButton.dataset.mode =
-      phase === 'on_call' || phase === 'connecting' ? 'end' : phase === 'ended' ? 'restart' : 'start';
+      live || phase === 'connecting' ? 'end' : phase === 'ended' ? 'restart' : 'start';
     els.talkLabel.textContent = {
       idle: 'Start talking',
       connecting: 'Cancel',
       on_call: 'End call',
+      analysing: 'End call',
+      answering: 'End call',
       ended: 'Check another policy',
     }[phase];
     els.callHint.textContent =
@@ -211,7 +219,7 @@
   function sessionGone() {
     closeEvents();
     sessionId = null;
-    if (callPhase === 'on_call' || callPhase === 'connecting' || cardShown || els.sourcesContent.querySelector('.source')) {
+    if (isLive() || cardShown || els.sourcesContent.querySelector('.source')) {
       stopCall();
       stopAnalysis();
       setCallPhase('ended');
@@ -225,15 +233,19 @@
   function startAnalysis() {
     if (cardShown) return;
     topicsDone.clear();
-    els.analysisList.innerHTML = TOPICS.map(
-      (t) => `<li data-topic="${t.key}"><span class="check" aria-hidden="true"></span>${t.label}</li>`
-    ).join('');
+    els.analysisList.innerHTML =
+      TOPICS.map(
+        (t) => `<li data-topic="${t.key}"><span class="check" aria-hidden="true"></span>${t.label}</li>`
+      ).join('') +
+      '<li data-topic="card" class="checklist__final"><span class="check" aria-hidden="true"></span>Preparing your summary</li>';
+    setCallPhase('analysing');
     els.analysis.hidden = false;
     clearTimeout(cardTimer);
     cardTimer = setTimeout(() => {
-      if (!cardShown && callPhase === 'on_call') {
+      if (!cardShown && callPhase === 'analysing') {
         stopAnalysis();
         showBanner('CARD_TIMEOUT');
+        readyToAnswer();
       }
     }, CARD_TIMEOUT_MS);
   }
@@ -245,6 +257,9 @@
         topicsDone.add(t.key);
         els.analysisList.querySelector(`[data-topic="${t.key}"]`)?.classList.add('done');
       }
+    }
+    if (topicsDone.size === TOPICS.length) {
+      els.analysisList.querySelector('[data-topic="card"]')?.classList.add('active');
     }
   }
 
@@ -279,7 +294,16 @@
     els.cardPanel.hidden = false;
     els.cardPanel.classList.add('reveal');
     cardShown = true;
+    readyToAnswer();
     announce(`Policy summary ready: ${plural(total, 'verified point')}.`);
+  }
+
+  // Analysis is over: tell the user (screen + screen reader) they can ask.
+  function readyToAnswer() {
+    if (callPhase === 'analysing') {
+      setCallPhase('answering');
+      announce('Your policy is ready. Ask me anything.');
+    }
   }
 
   function addSources(query, results) {
@@ -425,7 +449,7 @@
   // User (or SDK) ended the call: hang up and tell the server, which
   // deletes the session (§10) -- the 'deleted' event then moves us to Ended.
   function endCall() {
-    const wasLive = callPhase === 'on_call' || callPhase === 'connecting';
+    const wasLive = isLive();
     stopCall();
     stopAnalysis();
     if (!wasLive) return;
@@ -486,7 +510,7 @@
   });
 
   els.talkButton.addEventListener('click', () => {
-    if (callPhase === 'on_call' || callPhase === 'connecting') endCall();
+    if (isLive()) endCall();
     else if (callPhase === 'ended') backToStart();
     else startCall();
   });
