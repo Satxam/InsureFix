@@ -324,28 +324,61 @@
     }
   }
 
+  // A plain-language name for what was looked up ("room rent limit" ->
+  // "Room rent limit"; the six opening topics use their checklist label).
+  function topicLabel(query) {
+    const known = TOPICS.find((t) => t.match.test(query));
+    if (known) return known.label;
+    const q = query.trim();
+    return q ? q[0].toUpperCase() + q.slice(1) : 'Your question';
+  }
+
+  // Passages are excerpts that can start or stop mid-sentence: mark the cut
+  // ends so they read as excerpts, not broken text.
+  function excerpt(text) {
+    let t = String(text ?? '').trim();
+    if (/^[a-z]/.test(t)) t = '…' + t;
+    if (!/[.!?:)]$/.test(t)) t += '…';
+    return t;
+  }
+
+  const passageHtml = (r) =>
+    `<blockquote class="source"><p class="source__text">${escapeHtml(excerpt(r.text))}</p>` +
+    `<footer><span class="page-badge">Page ${Number(r.page)}</span>` +
+    `<button type="button" class="text-button" data-action="expand">Read full passage</button></footer></blockquote>`;
+
+  // One collapsible row per lookup. Closed by default: the topic and its
+  // pages are enough at a glance; the exact lines are one tap away. Only an
+  // answer to the user's own question (after analysis) opens by itself.
   function addSources(query, results) {
     els.sourcesContent.querySelector('.empty-note')?.remove();
-    const group = document.createElement('div');
-    group.className = 'source-group reveal';
-    const head = query
-      ? `<div class="source-group__query">Looked up: <strong>${escapeHtml(query)}</strong></div>`
-      : '';
+    const label = topicLabel(query);
+    const pages = [...new Set(results.map((r) => Number(r.page)))];
+    const row = document.createElement('details');
+    row.className = 'lookup reveal';
+    row.open = callPhase === 'answering' && results.length > 0;
+    if (row.open) els.sourcesContent.querySelectorAll('details.lookup[open]').forEach((d) => (d.open = false));
+
+    const meta = results.length
+      ? `<span class="lookup__pages">${pages
+          .slice(0, 3)
+          .map((p) => `<span class="page-badge">p. ${p}</span>`)
+          .join('')}${pages.length > 3 ? `<span class="lookup__extra">+${pages.length - 3}</span>` : ''}</span>`
+      : '<span class="lookup__none">Not in your policy</span>';
+    const [top, ...rest] = results;
     const body = results.length
-      ? results
-          .map(
-            (r) =>
-              `<blockquote class="source"><p>${escapeHtml(r.text)}</p><footer><span class="page-badge">Page ${Number(r.page)}</span><span class="source__label">quoted directly from your document</span></footer></blockquote>`
-          )
-          .join('')
-      : '<p class="source-none">Your policy doesn’t mention this.</p>';
-    group.innerHTML = head + body;
-    els.sourcesContent.prepend(group);
-    announce(
-      results.length
-        ? `Found ${plural(results.length, 'passage')}, page ${results.map((r) => r.page).join(', ')}.`
-        : 'Not mentioned in the policy.'
-    );
+      ? passageHtml(top) +
+        (rest.length
+          ? `<div class="lookup__more" hidden>${rest.map(passageHtml).join('')}</div>` +
+            `<button type="button" class="text-button" data-action="more">More from this policy (${rest.length})</button>`
+          : '')
+      : '<p class="source-none">Your policy doesn’t mention this. Ask your insurer directly.</p>';
+
+    row.innerHTML =
+      `<summary><span class="lookup__chevron" aria-hidden="true"></span><span class="lookup__topic">${escapeHtml(label)}</span>${meta}</summary>` +
+      `<div class="lookup__body">${body}</div>`;
+    els.sourcesContent.prepend(row);
+    announce(results.length ? `${label}: found on page ${pages.join(', ')}.` : `${label}: not mentioned in the policy.`);
   }
 
   function resetPanels() {
@@ -354,7 +387,7 @@
     els.cardPanel.hidden = true;
     els.cardContent.innerHTML = '';
     els.sourcesContent.innerHTML =
-      '<p class="empty-note">Start talking — passages the assistant looks up will appear here with their page numbers.</p>';
+      '<p class="empty-note">Start talking — each topic the assistant checks appears here with its page numbers.</p>';
   }
 
   // --- mic meter (real input level, only while the mic is open) ------------
@@ -533,6 +566,19 @@
     else startCall();
   });
   els.deleteButton.addEventListener('click', deleteNow);
+
+  // Evidence rows: expand one passage, or reveal the other passages.
+  els.sourcesContent.addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-action]');
+    if (!btn) return;
+    if (btn.dataset.action === 'expand') {
+      const open = btn.closest('.source').classList.toggle('is-full');
+      btn.textContent = open ? 'Show less' : 'Read full passage';
+    } else if (btn.dataset.action === 'more') {
+      btn.previousElementSibling.hidden = false;
+      btn.remove();
+    }
+  });
   els.miniEnd.addEventListener('click', endCall);
   els.banner.querySelector('.banner__close').addEventListener('click', clearBanner);
 
